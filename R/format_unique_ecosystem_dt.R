@@ -7,20 +7,14 @@
 #' @import data.table
 #' @export
 format_unique_ecosystem_dt <- function(unique_ecosystem_dt) {
+
+  if (FALSE) {
+    BGC_VRT<-BGC_PHASE<-NULL
+  }
+
   #default to NAs for missing data
-  #unique_ecosystem_dt[BGC_VRT == "" | BGC_VRT == 0, BGC_VRT := NA_character_] TMP FIX
-  #unique_ecosystem_dt[ , BGC_VRT := as.character(BGC_VRT)] TMP FIX
-  data.table::set(unique_ecosystem_dt, j = "BGC_VRT", value = as.character(unique_ecosystem_dt[["BGC_VRT"]]))
+  unique_ecosystem_dt[BGC_VRT == "" | BGC_VRT == 0, BGC_VRT := NA_character_]
+  unique_ecosystem_dt[ , BGC_VRT := as.character(BGC_VRT)]
+  unique_ecosystem_dt[BGC_PHASE == "", BGC_PHASE := NA_character_]
 
-  bgc_vrt_na_idx <- which(unique_ecosystem_dt[["BGC_VRT"]] == "0")
-  if (length(bgc_vrt_na_idx) > 0L) {
-    data.table::set(unique_ecosystem_dt, i = bgc_vrt_na_idx, j = "BGC_VRT", value = NA_character_)
-  }
-
-  bgc_phase_na_idx <- which(unique_ecosystem_dt[["BGC_PHASE"]] == "")
-  if (length(bgc_phase_na_idx) > 0L) {
-    data.table::set(unique_ecosystem_dt, i = bgc_phase_na_idx, j = "BGC_PHASE", value = NA_character_)
-  }
-
-  unique_ecosystem_dt
 }

@@ -96,6 +96,19 @@ merge_small_polygon_slivers <- function(vri_bem,
   working
 }
 
+#' Clean up the VRI-BEM-WHR output
+#'
+#' This function cleans up the final VRI-BEM-WHR output (removes extraneous
+#' fields), merges polygons smaller than `min_area_m2` into the most similar
+#' nearby polygon, and adds the unique ID (PolyID) and ECO_TYPE.
+#'
+#' @param vri_bem VRI-BEM feature class
+#' @param min_area_m2 Minimum polygon area threshold in square metres.
+#'
+#' @return "cleaned" vri_bem
+#' @importFrom tidyr unite
+#' @importFrom dplyr mutate
+#' @export
 clean_vri_bem_output <- function(vri_bem, min_area_m2 = 1000) {
 
   if (FALSE) {

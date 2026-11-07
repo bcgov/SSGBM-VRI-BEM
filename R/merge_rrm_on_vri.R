@@ -1,15 +1,4 @@
-#' merge_rrm_on_vri
-#'
-#' merge suitability and capability rating from rrm onto vri-bem
-#' and calculate highest value and weighted average for each scores
-#'
-#' @param vri_bem sf object that represent VRI (vegetation ressource inventory) features
-#' @param rrm_dt data.table object that contains the rrm
-#' @param animal character, "bear" or "moose"
-#' @param return_sf logical, if TRUE  return sf object , if FALSE return data.table object and update by reference
-#' @return vri-bem object with new columns for rating
-#' @import data.table
-#' @export
+#' @noRd
 .rrm_value_to_rating <- function(x) {
   cut(
     signif(x, digits = 3),
@@ -74,6 +63,18 @@
 }
 
 
+#' merge_rrm_on_vri
+#'
+#' merge suitability and capability rating from rrm onto vri-bem
+#' and calculate highest value and weighted average for each scores
+#'
+#' @param vri_bem sf object that represent VRI (vegetation ressource inventory) features
+#' @param rrm_dt data.table object that contains the rrm
+#' @param animal character, "bear" or "moose"
+#' @param return_sf logical, if TRUE  return sf object , if FALSE return data.table object and update by reference
+#' @return vri-bem object with new columns for rating
+#' @import data.table
+#' @export
 merge_rrm_on_vri <- function(vri_bem, rrm_dt, animal, return_sf = TRUE) {
 
   if (FALSE) {

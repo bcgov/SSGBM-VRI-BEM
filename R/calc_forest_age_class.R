@@ -36,8 +36,13 @@
 #'
 calc_forest_age_class <- function(vri_bem, most_recent_harvest_year) {
 
+  if (FALSE) {
+    MRSRD_Y<-PROJ_AGE_1<-VRI_AGE_CL_STD<-VRI_AGE_CL_STS<-NULL
+  }
+
     # use data.table for fast data manipulation
-  classes_vri <- attr(vri_bem, "class")
+  #classes_vri <- attr(vri_bem, "class")
+  vriCRS <- st_crs(vri_bem)
   setDT(vri_bem)
 
   # if proj_age_1 is empty the year of harvest date and most_recent_harvest_year to compute the projected age
@@ -49,7 +54,6 @@ calc_forest_age_class <- function(vri_bem, most_recent_harvest_year) {
   vri_bem[, PROJ_AGE_1 := as.numeric(PROJ_AGE_1)]
 
   #make sure MRSRD_Y is numeric
-  vri_bem[, MRSRD_Y := fcoalesce(as.integer(HARVESTYR),as.integer(format(as.Date(HRVSTDT, format = "%Y%m%d"), "%Y")))] #TMP FIX
   vri_bem[, MRSRD_Y := as.numeric(MRSRD_Y)]
 
   vri_bem[!is.na(MRSRD_Y), PROJ_AGE_1 := most_recent_harvest_year - MRSRD_Y]
@@ -67,7 +71,7 @@ calc_forest_age_class <- function(vri_bem, most_recent_harvest_year) {
                                      PROJ_AGE_1 > 249, 301,
                                      default = -1)]
 
-  vri_bem[, VRI_AGE_CL_STS := as.numeric(VRI_AGE_CL_STS)]
+  vri_bem[, VRI_AGE_CL_STS := as.numeric(VRI_AGE_CL_STS)] #RW edit: make sure VRI_AGE_CL_STS is numeric
 
   # create variable for stand composition look up
   vri_bem[ , VRI_AGE_CL_STD := fcase(PROJ_AGE_1 < 0, -1,
@@ -78,11 +82,14 @@ calc_forest_age_class <- function(vri_bem, most_recent_harvest_year) {
                                      PROJ_AGE_1 > 80, 9999,
                                      default = -1)]
 
-  vri_bem[, VRI_AGE_CL_STD := as.numeric(VRI_AGE_CL_STD)]
+  vri_bem[, VRI_AGE_CL_STD := as.numeric(VRI_AGE_CL_STD)] #RW edit: make sure VRI_AGE_CL_STD is numeric
+
 
   # change object back to sf and return
-  attr(vri_bem, "class") <- classes_vri
+  #attr(vri_bem, "class") <- classes_vri
+  vri_bem <- vri_bem |> st_as_sf(sf_column_name="Shape",crs=vriCRS) |> st_make_valid()
 
   return(vri_bem)
 
 }
+

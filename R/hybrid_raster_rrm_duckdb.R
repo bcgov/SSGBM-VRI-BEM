@@ -41,7 +41,7 @@ expand_vribem_to_terrain_cells_duckdb <- function(conn,
   n_deciles <- if (all(c("BEUMC_S2", "SDEC_2") %in% cols)) 3L else 1L
   tb <- .rrm_terrain_bin_exprs(v_alias = "v", tc_alias = "tc", n_deciles = n_deciles)
 
-  exclude_cols <- c("ABOVE_ELEV_THOLD", "SLOPE_MOD", "terrain_bin", "n_pixels", "cell_area_m2", "SHAPE_Area", "Shape_Area")
+  exclude_cols <- c("ABOVE_ELEV_THOLD", "SLOPE_MOD", "MEAN_SLOPE", "terrain_bin", "n_pixels", "cell_area_m2", "SHAPE_Area", "Shape_Area")
   if (!isTRUE(include_shape)) {
     exclude_cols <- c(exclude_cols, "Shape", "VRI_Shape")
   }
@@ -52,6 +52,9 @@ expand_vribem_to_terrain_cells_duckdb <- function(conn,
     ""
   }
 
+  # Representative slope % per terrain_bin class (0=<10%->5, 1=10-25%->15, 2=25-80%->50, 3=80-100%->90, 4=>100%->110)
+  mean_slope_expr <- "CASE CAST(FLOOR(tc.terrain_bin / 100) AS INTEGER) WHEN 0 THEN 5.0 WHEN 1 THEN 15.0 WHEN 2 THEN 50.0 WHEN 3 THEN 90.0 WHEN 4 THEN 110.0 ELSE NULL END"
+
   sql <- sprintf(
     "CREATE OR REPLACE TABLE %s AS
      SELECT
@@ -60,12 +63,14 @@ expand_vribem_to_terrain_cells_duckdb <- function(conn,
        tc.n_pixels AS n_pixels,
        tc.cell_area_m2 AS cell_area_m2,
        CAST(tc.n_pixels * tc.cell_area_m2 AS DOUBLE) AS SHAPE_Area,
+       %s AS MEAN_SLOPE,
        %s AS ABOVE_ELEV_THOLD,
        %s AS SLOPE_MOD
      FROM %s v
      JOIN %s tc ON v.poly_id = tc.poly_id;",
     result_tbl,
     exclude_sql,
+    mean_slope_expr,
     tb$above_elev_expr,
     tb$slope_mod_expr,
     vri_bem_tbl,

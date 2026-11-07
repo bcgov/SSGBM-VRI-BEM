@@ -21,47 +21,25 @@
 #'     - BGC_ZONE is one of the following : "CDF", "BWBS", "SWB", "ESSF", "ICH", "CWH", "SBPS", "SBS"
 #'
 #' @return sf object with corrections from wetlands
-#' @importFrom sf st_as_sf
+#' @import sf
 #' @import data.table
+#' @importFrom dplyr case_when mutate
 #' @export
 update_bem_from_wetlands <- function(vri_bem, wetlands, buc) {
 
-  # compute % of wetland area for each BEM ----
-  vri_bem <- merge_wetlands(vri_bem = vri_bem, wetlands = wetlands)
+  if (FALSE) {
+    .<-area<-BCLCS_LV_4<-BEUMC_S1<-BEUMC_S2<-BEUMC_S3<-BGC_ZONE<-Code_Orig<-Code_WL1<-Code_WL10<-
+      Code_WL2<-Code_WL3<-Code_WL4<-Code_WL5<-Code_WL6<-Code_WL7<-Code_WL8<-curr_beu_code<-
+      curr_wl_zone<-i.Code_WL0<-i.Code_WL1<-i.Code_WL10<-i.Code_WL2<-i.Code_WL3<-i.Code_WL4<-
+      i.Code_WL5<-i.Code_WL6<-i.Code_WL7<-i.Code_WL8<-Lbl_edit_wl<-new_beu_code<-SDEC_1<-SDEC_2<-
+      SDEC_3<-SITE_M3A<-vri_area<-wetland_area<-wl_pct<-NULL
+  }
 
-  # make correction on bem from wetlands csv
-  vri_bem <- correct_bem_from_wetlands(vri_bem = vri_bem, buc = buc)
+  # Ensure vri_area is up-to-date
+  vri_bem <- dplyr::mutate(vri_bem,vri_area = as.numeric(sf::st_area(vri_bem)))
 
-  return(st_as_sf(vri_bem))
-
-}
-
-#' Merge wetlands into VRI-BEM
-#'
-#' @inheritParams update_bem_from_wetlands
-#' @importFrom sf st_intersection st_area
-#' @return data.table object
-merge_wetlands <- function(vri_bem, wetlands) {
   setDT(vri_bem)
-  # Find intersections between BEM and Wetlands
-  intersections <- st_intersection(vri_bem$Shape, wetlands$Shape)
-  intersection_dt <- data.table(vri_bem = attr(intersections, "idx")[, 1], wetlands = attr(intersections, "idx")[, 2], area = st_area(intersections))
-  index_dt <- intersection_dt[, .(wetland_area = sum(area, na.rm = TRUE)), by = vri_bem]
 
-  vri_bem[index_dt[["vri_bem"]], wetland_area := index_dt[["wetland_area"]]]
-  # as.numeric to remove class units
-  vri_bem[, wl_pct:= as.numeric(wetland_area/vri_area*100)]
-  vri_bem[is.na(wl_pct), `:=`(wl_pct = 0, wetland_area = set_units(0, "m^2"))]
-
-  return(vri_bem)
-
-}
-
-#' Correct BEM attributes based on Wetlands
-#' @inheritParams update_bem_from_wetlands
-#' @return sf object
-correct_bem_from_wetlands <- function(vri_bem, buc) {
-  setDT(vri_bem)
   # check if all required attributes are there
   validate_required_attributes(ifc = vri_bem,
                                required_attributes = c("TEIS_ID", "SDEC_1", "BEUMC_S1", "REALM_1", "GROUP_1", "CLASS_1", "KIND_1", "SITE_S1",
@@ -90,6 +68,18 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
   # Make note of which polygons have SITE_M3A == 'a' for later (before the 'a' is potentially moved to
   # SITE_M1A or SITE_M2A)
   site_m3a_eq_a <- vri_bem[["SITE_M3A"]] == "a"
+
+  # compute % of wetland area for each BEM ----
+
+  # Find intersections between BEM and Wetlands
+  intersections <- st_intersection(vri_bem$Shape, wetlands$Shape)
+  intersection_dt <- data.table(vri_bem = attr(intersections, "idx")[, 1], wetlands = attr(intersections, "idx")[, 2], area = st_area(intersections))
+  index_dt <- intersection_dt[, .(wetland_area = sum(area, na.rm = TRUE)), by = vri_bem]
+
+  vri_bem[index_dt[["vri_bem"]], wetland_area := index_dt[["wetland_area"]]]
+  # as.numeric to remove class units
+  vri_bem[, wl_pct:= as.numeric(wetland_area/vri_area*100)]
+  vri_bem[is.na(wl_pct), `:=`(wl_pct = 0, wetland_area = set_units(0, "m^2"))]
 
   vri_bem[, Lbl_edit_wl := "No Wetland."]
   vri_bem[wl_pct > 0, Lbl_edit_wl := paste0(wl_pct, "% of polygon occupied by wetland.")]
@@ -132,6 +122,7 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
 
   vri_bem[, curr_beu_code:= as.numeric(paste0(SDEC_1, SDEC_2, SDEC_3, curr_wl_zone))]
 
+
   vri_bem[ , Lbl_edit_wl := paste0(Lbl_edit_wl, " (", curr_beu_code, ")")]
 
   # Merge allowed BEU codes  -----
@@ -148,11 +139,14 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
                Code_WL8 = i.Code_WL8,
                Code_WL10 = i.Code_WL10)]
 
+  # Allowed BEU codes adjustments (line 364) -----
   #Added "ES", "SC","SH","SW" to water features
   #Changed to ignore any water BEU (including WL) with a decile of 10
   #Removed expression ignoring BCLC tree levels because it leads to missing wetland and riparian corridors
   vri_bem[!(SDEC_1 == 10 & BEUMC_S1 %in% c("BB","CB","CR","ER","PB","PR","RR","RS","SK","SR","TF","WG","WR","YB","YS","BG", "ES", "FE", "ME", "MR","SC","SH","ST","SW","WL","FS", "IM", "IN", "LL", "LS", "RE","SP","OW")) &
+            #!(SDEC_1 == 10 & BEUMC_S1 == "WL") &
             wl_pct >= 8 &
+            #!BCLCS_LV_4 %in% c("TB", "TC", "TM") & #Removed condition: defer to FWA over VRI BCLC data
             curr_beu_code %in% buc$Code_Orig,
 
           new_beu_code:= fcase(wl_pct < 14, Code_WL1, # condition that wl_pct >= 8 is above
@@ -184,7 +178,6 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
   set_shifted_eco_variables(vri_bem, i = which(vri_bem[["SDEC_1"]] == 10 & vri_bem[["curr_wl_zone"]] == 0 & vri_bem[["new_wl_zone"]] == 1), list(c(1,NA), c(2,NA), c(3,NA)))
 
 
-
   # When the new code says that there is no wetland at all, blank any wetland units
 
   # Old 1 / New 0 :  Remove WL from component 1, (2 & 3 move up toward 1)
@@ -195,12 +188,10 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
   set_shifted_eco_variables(vri_bem, i = which(vri_bem[["curr_wl_zone"]] == 3 & vri_bem[["new_wl_zone"]] == 0), list(c(3, NA)))
 
 
-
-  # When adding a new WL component, also make REALM_# = "W", GROUP_# = "W" and KIND_# = "U"
-
   #If more specific wetland category exists, defer to that
   #If adding new WL component, also make REALM_# = "W", GROUP_# = "W" and KIND_# = "U"
   wetland_features = c("BB","CB","CR","ER","PB","PR","RR","RS","SK","SR","TF","WG","WR","YB","YS","BG", "ES", "FE", "ME", "MR","SC","SH","ST","SW")
+
   #OLD 0/new 1 when BEUMC_S1 or BEUMC_S2 include wetland features
   vri_bem[(BEUMC_S1 %in% wetland_features | BEUMC_S2 %in% wetland_features) &
             (curr_wl_zone == 0 & new_wl_zone == 1),
@@ -271,7 +262,8 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
   # When there is already a wetland but in the wrong unit
 
   # invert eco_vars 1 & 2
-  vri_bem[(curr_wl_zone == 2 & new_wl_zone == 1) | (curr_wl_zone == 1 & new_wl_zone == 2 & !is.na(BEUMC_S2)),c("BEUMC_S1","BEUMC_S2") := .(BEUMC_S2,BEUMC_S1)]
+    vri_bem[(curr_wl_zone == 2 & new_wl_zone == 1) | (curr_wl_zone == 1 & new_wl_zone == 2 & !is.na(BEUMC_S2)),c("BEUMC_S1","BEUMC_S2") := .(BEUMC_S2,BEUMC_S1)]
+
   # invert eco_vars 1 & 3
   # note: should not be wl in 3 because it was removed earlier in this script as remnant of BEM creation process
   which_switch_1_3 <- which((vri_bem[["curr_wl_zone"]] == 3 & vri_bem[["new_wl_zone"]] == 1) | (vri_bem[["curr_wl_zone"]] == 1 & vri_bem[["new_wl_zone"]] == 3))
@@ -281,6 +273,9 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
   vri_bem[(curr_wl_zone == 2 & new_wl_zone == 3 & !is.na(BEUMC_S3)) | (curr_wl_zone == 3 & new_wl_zone == 2),c("BEUMC_S2","BEUMC_S3") := .(BEUMC_S3,BEUMC_S2)]
 
   # update Label
+  vri_bem[curr_beu_code!=new_beu_code,
+          Lbl_edit_wl:=paste0(Lbl_edit_wl, "; Updated BEU: ", SDEC_1, " ", BEUMC_S1, ", ", SDEC_2, " ", BEUMC_S2, ", ", SDEC_3, " ", "BEUMC_S3")]
+
   vri_bem[curr_beu_code!=new_beu_code,
           Lbl_edit_wl:=paste0(Lbl_edit_wl, "; Updated BEU: ", SDEC_1, " ", BEUMC_S1, ", ", SDEC_2, " ", BEUMC_S2, ", ", SDEC_3, " ", "BEUMC_S3",
                               " (", new_beu_code, ")")]
@@ -309,31 +304,34 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
     BEUMC_S3 = NA)]
 
   #correct cases where wetland has been attributed to both BEUMC_S1 and _S2 or _S3
+  #preserve original columns
+  vri_bem[,c("BEU_1","BEU_2","BEU_3","DEC_1","DEC_2","DEC_3") := .(BEUMC_S1,BEUMC_S2,BEUMC_S3,SDEC_1,SDEC_2,SDEC_3)]
+
   vri_bem[(BEUMC_S1 == BEUMC_S2) | (BEUMC_S1 == BEUMC_S3) | (BEUMC_S2 == BEUMC_S3),':='(
     BEUMC_S2 = case_when(
-      BEUMC_S1 == BEUMC_S2 & is.na(BEUMC_S3) ~ NA_character_,
-      BEUMC_S1 == BEUMC_S2 & !is.na(BEUMC_S3) ~ BEUMC_S3,
-      .default = BEUMC_S2),
+      BEU_1 == BEU_2 & is.na(BEU_3) ~ NA_character_,
+      BEU_1 == BEU_2 & !is.na(BEU_3) ~ BEU_3,
+      .default = BEU_2),
     BEUMC_S3 = case_when(
-      BEUMC_S1 == BEUMC_S3 ~ NA_character_,
-      BEUMC_S2 == BEUMC_S3 ~ NA_character_,
+      BEU_1 == BEU_3 ~ NA_character_,
+      BEU_2 == BEU_3 ~ NA_character_,
       SDEC_3 == 0 ~ NA_character_,
-      .default = BEUMC_S3),
+      .default = BEU_3),
     SDEC_1 = case_when(
-      BEUMC_S1 == BEUMC_S2 ~ SDEC_1 + SDEC_2,
-      BEUMC_S1 == BEUMC_S3 ~ SDEC_1 + SDEC_3,
-      .default = SDEC_1),
+      BEU_1 == BEU_2 & is.na(BEU_3) ~ 10,
+      BEU_1 == BEU_2 & !is.na(BEU_3) ~ DEC_1 + DEC_2,
+      BEU_1 == BEU_3 & is.na(BEU_2) ~ 10,
+      BEU_1 == BEU_3 & !is.na(BEU_2) ~ DEC_1 + DEC_3,
+      .default = DEC_1),
     SDEC_2 = case_when(
-      BEUMC_S1 == BEUMC_S2 & is.na(BEUMC_S3) ~ 0,
-      BEUMC_S1 == BEUMC_S2 & !is.na(BEUMC_S3) ~ SDEC_3,
-      .default = SDEC_2),
+      BEU_1 == BEU_2 & is.na(BEU_3) ~ 0,
+      BEU_1 == BEU_2 & !is.na(BEU_3) ~ DEC_3,
+      .default = DEC_2),
     SDEC_3 = case_when(
-      BEUMC_S1 == BEUMC_S2 | BEUMC_S1 == BEUMC_S3 |BEUMC_S2 == BEUMC_S3 ~ 0,
-      is.na(BEUMC_S3) ~ 0,
-      .default = SDEC_3)
-    )]
-
-
+      BEU_1 == BEU_2 | BEU_1 == BEU_3 |BEU_2 == BEU_3 ~ 0,
+      is.na(BEU_3) ~ 0,
+      .default = DEC_3)
+  )]
 
   # Riparian Mapcode adjustments (line 681) -----
 
@@ -359,6 +357,9 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
 
   vri_bem[site_m3a_eq_a , SITE_M3A := "a"]
 
+  #preserve original columns
+  vri_bem[,c("BEU_1","BEU_2","BEU_3","DEC_1","DEC_2","DEC_3") := .(BEUMC_S1,BEUMC_S2,BEUMC_S3,SDEC_1,SDEC_2,SDEC_3)]
+
   vri_bem[,':='(
     BEUMC_S2 = case_when(
       SDEC_2 == 0 ~ NA_character_,
@@ -367,21 +368,23 @@ correct_bem_from_wetlands <- function(vri_bem, buc) {
       SDEC_3 == 0 ~ NA_character_,
       .default = BEUMC_S3),
     SDEC_1 = case_when(
-      is.na(BEUMC_S2) ~ SDEC_1 + SDEC_2,
-      is.na(BEUMC_S3) ~ SDEC_1 + SDEC_3,
+      is.na(BEUMC_S2) ~ DEC_1 + DEC_2,
+      is.na(BEUMC_S3) ~ DEC_1 + DEC_3,
       is.na(BEUMC_S2) & is.na(BEUMC_S3) ~ 10,
-      .default = SDEC_1),
+      .default = DEC_1),
     SDEC_2 = case_when(
       is.na(BEUMC_S2) ~ 0,
-      .default = SDEC_2),
+      .default = DEC_2),
     SDEC_3 = case_when(
       is.na(BEUMC_S3) ~ 0,
-      .default = SDEC_3))]
+      .default = DEC_3))]
 
   # delete temp columns
-  set(vri_bem, j = c("curr_wl_zone", "curr_beu_code", "Code_WL0", "Code_WL1", "Code_WL2", "Code_WL3",
+  set(vri_bem, j = c("curr_wl_zone",
+                     "curr_beu_code","Code_WL0", "Code_WL1", "Code_WL2", "Code_WL3",
                      "Code_WL4", "Code_WL5", "Code_WL6", "Code_WL7", "Code_WL8", "Code_WL10",
-                     "new_beu_code", "new_wl_zone"), value = NULL)
+                     "new_beu_code", "new_wl_zone","BEU_1","BEU_2","BEU_3","DEC_1","DEC_2","DEC_3"), value = NULL)
 
-  return(vri_bem)
+  return(st_as_sf(vri_bem))
 }
+

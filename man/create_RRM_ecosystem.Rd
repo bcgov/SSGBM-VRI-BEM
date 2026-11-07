@@ -2,14 +2,12 @@
 % Please edit documentation in R/create_RRM_ecosystem.R
 \name{create_RRM_ecosystem}
 \alias{create_RRM_ecosystem}
-\title{Create RRM ecosystem information}
+\title{Create RRM ecosystem information for moose}
 \usage{
-create_RRM_ecosystem(vri_bem, raster_res = NULL)
+create_RRM_ecosystem(vri_bem)
 }
 \arguments{
 \item{vri_bem}{VRI-BEM feature class}
-
-\item{raster_res}{numeric vector , resolution of raster example c(25,25)}
 }
 \value{
 Summary of Area by unique ecosystem
@@ -31,7 +29,7 @@ For each of the following combination compute the sum of the area
 \item SITE_M3A
 \item SNOW_CODE
 \item ABOVE_ELEV_THOLD
-\item CROWN_MOOSE (CROWN_MOOSE_1, CROWN_MOOSE_2, CROWN_MOOSE_3)
+\item CROWN_ALL (CROWN_ALL_1, CROWN_ALL_2, CROWN_ALL_3) #formerly CROWN_MOOSE
 \item STRCT (STRCT_S1, STRCT_S2, STRCT_S3)
 \item STAND (STAND_A1, STAND_A2, STAND_A3)
 \item FORESTED (FORESTED_1, FORESTED_2, FORESTED_3)

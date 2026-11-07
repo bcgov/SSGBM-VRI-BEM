@@ -2,8 +2,11 @@
 #'
 #' Generates a data of unique BGC label and habitat combinations for the Look up Table starting point
 #'
-#' @param vri_bem sf object that represent BEM (broad ecosystem mapping) features
+#' @param vri_bem Either an `sf`/`data.frame`/`data.table` object representing BEM
+#'   features (legacy workflow), or a character table/view name in `conn` (DuckDB workflow).
 #' @param current_unique_ecosystem_csv string, file path of current unique ecosystem csv. Defaults to NULL
+#' @param conn Optional DuckDB `DBIConnection` when `vri_bem` is a DuckDB table/view name.
+#' @param n_deciles Optional integer (`1` or `3`) for the DuckDB workflow; auto-detected when `NULL`.
 #' @return data.table that contains the frequency of each unique ecosystem and generates the following empty column to be feed later on:
 #'
 #'   * Forested (Y/N),
@@ -16,41 +19,61 @@
 #'
 #' @import data.table
 #' @export
-create_unique_ecosystem_dt <- function(conn, vri_bem, current_unique_ecosystem_csv = NULL, n_deciles = NULL) {
+create_unique_ecosystem_dt <- function(vri_bem,
+                                       current_unique_ecosystem_csv = NULL,
+                                       conn = NULL,
+                                       n_deciles = NULL) {
 
-  cols <- DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", vri_bem))$name
-  if (is.null(n_deciles)) {
-    n_deciles <- if (all(c("BEUMC_S2", "SDEC_2") %in% cols)) 3L else 1L
+  if (FALSE) {
+    FREQ<-merge_ind<-merge_ind.x<-merge_ind.y<-NULL
   }
-  n_deciles <- as.integer(n_deciles)
 
-  if (n_deciles == 1L) {
-    unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
-      paste0("
-        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, SITE_M3A, count(*) AS FREQ
-        FROM (
-          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC, SITE_M3A
-          FROM ", vri_bem, " 
-        ) AS sq
-        GROUP BY 1, 2, 3, 4, 5, 6;")) |> setDT()
+  # Support positional (conn, vri_bem, current_unique_ecosystem_csv, n_deciles) calls
+  if (inherits(vri_bem, "DBIConnection")) {
+    tmp_conn <- vri_bem
+    vri_bem <- current_unique_ecosystem_csv
+    current_unique_ecosystem_csv <- if (is.character(conn)) conn else NULL
+    conn <- tmp_conn
+  }
+
+  if (!is.null(conn)) {
+    cols <- DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", vri_bem))$name
+    if (is.null(n_deciles)) {
+      n_deciles <- if (all(c("BEUMC_S2", "SDEC_2") %in% cols)) 3L else 1L
+    }
+    n_deciles <- as.integer(n_deciles)
+
+    if (n_deciles == 1L) {
+      unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
+        paste0("
+          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, SITE_M3A, count(*) AS FREQ
+          FROM (
+            SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC, SITE_M3A
+            FROM ", vri_bem, " 
+          ) AS sq
+          GROUP BY 1, 2, 3, 4, 5, 6;")) |> setDT()
+    } else {
+      unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
+        paste0("
+          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, count(*) AS FREQ
+          FROM (
+            SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC
+            FROM ", vri_bem, " 
+            WHERE SDEC_1 > 0
+            UNION ALL
+            SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S2 AS BEU_MC 
+            FROM ", vri_bem, " 
+            WHERE SDEC_2 > 0
+            UNION ALL
+            SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S3 AS BEU_MC 
+            FROM ", vri_bem, " 
+            WHERE SDEC_3 > 0
+          ) AS sq
+          GROUP BY 1, 2, 3, 4, 5;")) |> setDT()
+    }
   } else {
-    unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
-      paste0("
-        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, count(*) AS FREQ
-        FROM (
-          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC
-          FROM ", vri_bem, " 
-          WHERE SDEC_1 > 0
-          UNION ALL
-          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S2 AS BEU_MC 
-          FROM ", vri_bem, " 
-          WHERE SDEC_2 > 0
-          UNION ALL
-          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S3 AS BEU_MC 
-          FROM ", vri_bem, " 
-          WHERE SDEC_3 > 0
-        ) AS sq
-        GROUP BY 1, 2, 3, 4, 5;")) |> setDT()
+    vri_bem <- as.data.table(vri_bem)
+    unique_ecosystem_dt <- summarize_unique_ecosystem(vri_bem)
   }
 
   if (!is.null(current_unique_ecosystem_csv)) {
