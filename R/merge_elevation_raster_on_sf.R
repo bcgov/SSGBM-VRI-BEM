@@ -1,15 +1,20 @@
-#' Compute slope and aspect from elevation and their mean by polygon
+#' Compute slope, aspect, and terrain roughness from elevation by polygon
 #'
-#' This function overlays the user-specified polygon feature class with slope and aspect raster to
-#' add mean aspect, mean slope and slope modifiers to the polygon attributes
+#' This function overlays the user-specified polygon feature class with terrain
+#' rasters derived from elevation to add mean aspect, mean slope, mean terrain
+#' roughness index, and slope modifiers to the polygon attributes.
 #'
 #' @param elev_raster SpatRaster object that represent the elevation
 #' @param vri_bem sf object containing VRI-BEM
 #' @param elevation_threshold numeric elevation threshold used to create above elevation indicator (`ABOVE_ELEV_THOLD`)
-#' @param terrain_raster SpatRaster that contains slope and aspect computed in radiants
-#' @return VRI-BEM augmented of the following variables : MEAN_ASP, MEAN_SLOPE, SLOPE_MOD and ABOVE_ELEV_THOLD.
+#' @param terrain_raster Optional SpatRaster that contains `slope` and `aspect`
+#'   computed in radians. If `TRI` is absent it is derived from `elev_raster`
+#'   automatically.
+#' @return VRI-BEM augmented of the following variables: `MEAN_ASP`,
+#'   `MEAN_SLOPE`, `MEAN_TRI`, `SLOPE_MOD`, and `ABOVE_ELEV_THOLD`.
 #' @details
-#' Aspect and slope are calculated by extracting the information from the elevation raster.
+#' Aspect, slope, and terrain roughness index are calculated by extracting the
+#' information from terrain rasters derived from the elevation raster.
 #'
 #' Based on whether the the elevation is above the selected threshold then ABOLVE_ELEV_THOLD is created with either "Y" or "N".
 #'
@@ -23,28 +28,30 @@
 #' @importFrom terra extract terrain `add<-` vect
 #' @export
 #'
-merge_elevation_raster_on_sf <- function(elev_raster, vri_bem, elevation_threshold, terrain_raster = NULL) {
-
+merge_elevation_raster_on_sf <- function(elev_raster, vri_bem, elevation_threshold = 1500, terrain_raster = NULL) {
 
   vri_bem <- downscale_elevation(elev_raster = elev_raster,
                                  vri_bem = vri_bem,
                                  terrain_raster = terrain_raster)
 
-   vri_bem <- compute_elevation_ind_and_slope_mod(vri_bem,
-                                                  elevation_threshold = elevation_threshold)
+  vri_bem <- compute_elevation_ind_and_slope_mod(vri_bem,
+                                                 elevation_threshold = elevation_threshold)
 
-
-  return(st_as_sf(vri_bem))
+  return(sf::st_as_sf(vri_bem))
 
 }
 
 
 downscale_elevation <- function(elev_raster, vri_bem, terrain_raster = NULL) {
-  if (is.null(terrain_raster)) {
-    terrain_raster <- terrain(elev_raster, v = c("slope", "aspect"), unit = "radians")
+  if (FALSE) {
+    .<-aspect<-BEUMC_S1<-BEUMC_S2<-BEUMC_S3<-BGC_ZONE<-dem<-ID<-MEAN_ASP<-MEAN_SLOPE<-slope<-
+      TRI<-MEAN_TRI<-SLOPE_MOD<-NULL
   }
 
-  # Combine elevation slope and aspect into one layered raster
+  # Compute slope, aspect, and terrain roughness ----
+  terrain_raster <- prepare_terrain_raster(elev_raster = elev_raster, terrain_raster = terrain_raster)
+
+  # Combine elevation, slope, aspect, and TRI into one layered raster
   add(terrain_raster) <- elev_raster
 
   # Extract raster values for each of vri_bem polygons ----
@@ -52,16 +59,45 @@ downscale_elevation <- function(elev_raster, vri_bem, terrain_raster = NULL) {
   # we excluded all points that had a slope of 0 when computing the mean aspect to avoid creating bias towards the default value when the slope is 0 (in rivers for example)
   # compute mean slope in pct (0 degree is 0% and 90 degree is 100%) by vri_bem
   # compute mean aspect using circular mean by vri_bem and converting to positive degrees ( to 360)
-  mean_raster_by_vri_bem <- setDT(extract(terrain_raster,
-                                          vect(vri_bem)))[, .(ELEV = mean(dem),
-                                                              MEAN_SLOPE = mean(slope, na.rm = T) * 57.29578/90,
-                                                              MEAN_ASP = ((atan2(sum(sin(aspect) * (slope > 0), na.rm = T)/sum(slope > 0, na.rm = T), sum(cos(aspect) * (slope > 0), na.rm = T)/sum(slope > 0 , na.rm = T)) * 57.29578) + 360) %% 360),
-                                                          by = .(vri_bem_index = as.integer(ID))]
+  vg <- sf::st_geometry(vri_bem)
 
-  setDT(vri_bem)
+  felev <- function(i) {
+    constant1 <- 57.29578 / 90 * 100
+    data.table::setDT(
+      terra::extract(
+        terrain_raster,
+        terra::vect(vg[i]),
+      )
+    )[, .(
+      ELEV = mean(dem, na.rm = TRUE),
+      MEAN_SLOPE = mean(slope, na.rm = TRUE ) * constant1,
+      MEAN_TRI = mean(TRI, na.rm = TRUE),
+      MEAN_ASP = {zslope <- slope > 0; zslope_sum <- sum(zslope, na.rm = T); (
+        (
+          atan2(
+            sum(sin(aspect) * zslope, na.rm = T)/zslope_sum,
+            sum(cos(aspect) * zslope, na.rm = T)/zslope_sum
+          ) * 57.29578
+        ) + 360) %% 360
+      }
+    ),
+      by = .(vri_bem_index = as.integer(ID))
+    ][, vri_bem_index := i]
+  }
+
+  if (Sys.info()[["sysname"]] == "Windows") {
+    mean_raster_by_vri_bem <- felev(seq_along(vg))
+  } else {
+    mc.cores <- getOption("mc.cores", parallel::detectCores())
+    grp <- split(seq_along(vg), ceiling(seq_along(vg)/(length(vg) %/% mc.cores + 1)))
+    mean_raster_by_vri_bem <- parallel::mclapply(grp, felev, mc.cores = mc.cores) |>
+      data.table::rbindlist(use.names = TRUE, fill = TRUE)
+  }
+
+  data.table::setDT(vri_bem)
 
   # Merge info into VRI-BEM ----
-  for (variable in c("ELEV", "MEAN_SLOPE", "MEAN_ASP")) {
+  for (variable in c("ELEV", "MEAN_SLOPE", "MEAN_TRI", "MEAN_ASP")) {
     # remove variables if they already exist in vri_bem
     if (!is.null(vri_bem[[variable]])){
       set(vri_bem, j = variable, value = NULL)

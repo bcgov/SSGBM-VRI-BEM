@@ -20,7 +20,7 @@ Defaults to \code{"VRIBEM_ELEVATION"}.}
 
 \item{ccb_tbl}{Character. Name of the CCB table / view in \code{conn}.
 Defaults to \code{"V_CCB"} (the AOI-filtered view created by
-\code{\link[=filtered_views]{filtered_views()}}).}
+\code{\link[=filter_views_aoi]{filter_views_aoi()}}).}
 
 \item{tolerance_m2}{Numeric. Minimum polygon area (m²) to retain.
 Default \code{10}.}

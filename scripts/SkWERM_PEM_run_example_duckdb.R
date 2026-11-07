@@ -9,20 +9,50 @@ devtools::load_all()
 conn <- init_conn(temp_dir = "./duckdb_tmp", 
                   memory_limit = "14GB", threads = 1L)
 
+if("connections" %in% rownames(installed.packages())){
+  connections::connection_view(conn)
+}
+
 #aoi_wkt <- get_aoi_wkt_from_tsa(conn, aoi_name = "Pacific")
 #aoi_wkt <- "MULTIPOLYGON (((1065018 932215.1, 941827.7 932215.1, 941827.7 1016988, 1065018 1016988, 1065018 932215.1)))"
 #aoi_wkt <- sf::st_read("D:/Boostao/SSGBM-data/Skeena Region Boundary", layer = "Skeena_region")$geometry |> sf::st_transform(3005) |> sf::st_union() |> wk::as_wkt() |> paste0()
-aoi_wkt <- "POLYGON ((1000000 960000, 1002000 960000, 1002000 962000, 1000000 962000, 1000000 960000))"
-aoi_wkt <- "POLYGON ((1060985.5863017708 1025985.4074576502, 1060985.5863017708 1069496.3937423504, 1112426.0938982286 1069496.3937423504, 1112426.0938982286 1025985.4074576502, 1060985.5863017708 1025985.4074576502))"
+pem_bbox <- DBI::dbGetQuery(conn, "
+  SELECT
+    ST_XMin(ext) AS xmin,
+    ST_XMax(ext) AS xmax,
+    ST_YMin(ext) AS ymin,
+    ST_YMax(ext) AS ymax
+  FROM (
+    SELECT ST_Envelope(ST_Union_Agg(ST_MakeValid(Shape))) AS ext
+    FROM PEM
+  ) bbox
+")
 
-filtered_views(conn, aoi_wkt, build_spatial_index = FALSE)
+aoi_wkt <- with(
+  pem_bbox,
+  sprintf(
+    "POLYGON ((%.1f %.1f, %.1f %.1f, %.1f %.1f, %.1f %.1f, %.1f %.1f))",
+    xmin - 0.10 * (xmax - xmin), ymin + 0.20 * (ymax - ymin),
+    xmin + 0.35 * (xmax - xmin), ymin + 0.20 * (ymax - ymin),
+    xmin + 0.35 * (xmax - xmin), ymin + 0.55 * (ymax - ymin),
+    xmin - 0.10 * (xmax - xmin), ymin + 0.55 * (ymax - ymin),
+    xmin - 0.10 * (xmax - xmin), ymin + 0.20 * (ymax - ymin)
+  )
+)
+
+# Create views for the AOI only
+filter_views_aoi(conn, aoi_wkt, build_spatial_index = FALSE)
+
+
+# Merge VRI and PEM
+merge_vri_pem_duckdb(conn)
 
 
 # 1a ----
-vribem_view(conn, validate_intersect = FALSE)
+#Merge VRI and BEM.
+merge_vri_bem_duckdb(conn, validate_intersect = FALSE)
 
 # Amend large polygons (>3500 ha): dissolve, split by glaciers/lakes/wetlands, re-join BEM
-
 amend_large_polygons_duckdb(conn,
                             vri_bem_tbl  = "V_VRIBEM",
                             lakes_tbl    = "V_LAKES",
@@ -32,22 +62,17 @@ amend_large_polygons_duckdb(conn,
                             result_tbl   = "VRIBEM")
 
 # 1b ----
-duckdb::duckdb_read_csv(conn, "beu_bec_corr",  "inst/csv/Allowed_BEC_BEUs_NE_ALL.csv", temporary = TRUE) #TODO update tu use system.file on package csv
-
+duckdb::duckdb_read_csv(conn, "beu_bec_corr",  "inst/csv/Allowed_BEC_BEUs_NE_ALL.csv", temporary = TRUE) #TODO update to use system.file on package csv
 vribem_corrections_view(conn, vri_bem_tbl = "VRIBEM", beu_bec = "beu_bec_corr")
 
 #1c ----
 #Lakes and wetlands
-duckdb_tables(conn)
-
-
 # Spatially cut non-lake VRI polygons by FWA Lakes; updates VRIBEM in-place.
 correct_small_lakes_duckdb(conn,
                            vri_bem_tbl = "VRIBEM",
                            lakes_tbl   = "V_LAKES",
                            batch_size  = 500L)     # ← tune this down if you run into memory issues; the default of 500 is faster but uses more RAM
-                           
-
+                         
 #wetlands
 duckdb::duckdb_read_csv(conn, "beu_wetland_updates",  "inst/csv/beu_wetland_updates.csv", temporary = TRUE)
 #vri_bem_wetlands_corrections_view(conn, vri_bem = "VRIBEM", beu_wetland_updates = "beu_wetland_updates")
@@ -80,14 +105,25 @@ fwrite(unique_eco, file = "../unique_ecosystem.csv")
 #3bc ---- disturbances
 #TODO use duckdb for disturbance layer too
 # merge Forest Disturbance Layer
-#fdl <- st_read("Forest_Disturbance")
 
-#vri_bem <- merge_geometry(vri_bem, fdl, tolerance = units::as_units(10, "m2"))
+# mock V_FDL from CCB
+DBI::dbExecute(conn, "
+  CREATE OR REPLACE VIEW V_FDL AS (
+    SELECT HARVEST_START_YEAR_CALENDAR AS MRSRD_Y,
+          'CUT' AS MRSRD_A,
+          'CON' AS MRSRD_D,
+          'N' AS MRSRD_S,
+          2026 - HARVEST_START_YEAR_CALENDAR AS SIFA,
+          HARVEST_START_YEAR_CALENDAR || '_CUT_N_CON' AS DSTRB_HIST,
+          Shape
+    FROM V_CCB
+  );"
+)
 
 # We will merge CCB instead of FDL since FDL is not available to us.
 merge_geometry_duckdb(conn = conn,
   x_tbl = "VRIBEM",
-  y_tbl = "V_CCB",  #TODO Create table V_FDL or a mock in duckdb
+  y_tbl = "V_FDL",  #TODO Create table V_FDL or a mock in duckdb
   tolerance_m2 = 10,
   result_tbl = "VRIBEM_FDL")
 
@@ -109,7 +145,7 @@ merge_unique_ecosystem_fields_duckdb(conn,
                                      vri_bem_tbl = "VRIBEM_FDL",
                                      unique_ecosystem_dt = unique_eco_example)
 
-find_crown_area_dominant_values_duckdb(conn, vri_bem_tbl = "VRIBEM_FDL")
+#find_crown_area_dominant_values_duckdb(conn, vri_bem_tbl = "VRIBEM_FDL")
 
 #5 ----
 #######################
@@ -178,7 +214,7 @@ Moose_SkWERM <- merge_rrm_on_vri_duckdb(conn, vri_bem_tbl = "VRIBEM_FDL", rrm_dt
 #Moose_SkWERM <- merge_rrm_on_vri(vri_bem=vri_bem, rrm_dt=moose_export_dt, animal="moose")
 
 #Check for mismatches
-check <- DBI::dbGetQuery(conn, "SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1, BEUMC_S2, BEUMC_S3, SLOPE_MOD, SITE_M3A, SNOW_CODE, ABOVE_ELEV_THOLD, CROWN_ALL_1, CROWN_ALL_2, CROWN_ALL_3, STRCT_S1, STAND_A1 FROM SkWERM_MOOSE WHERE rrm_merge_ind = FALSE") 
+check <- DBI::dbGetQuery(conn, "SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC, SLOPE_MOD, SITE_M3A, SNOW_CODE, ABOVE_ELEV_THOLD, CROWN_ALL, STRCT_S, STAND_A FROM SkWERM_MOOSE WHERE rrm_merge_ind = FALSE") 
 
 #Mismatches should only be for missing LUT ecosystems. If there are more than that, double check process
 if(nrow(check)>0){
@@ -243,10 +279,11 @@ data.table::set(bear_export_dt, j = "MURAR_HI_RSI", value = MURAR_HI_6C[[1]]$VAL
 SkWERM_VRI_BEM_WHR <- merge_rrm_on_vri(vri_bem=Moose_SkWERM, rrm_dt=bear_export_dt, animal="bear")
 
 check <- filter(SkWERM_VRI_BEM_WHR,rrm_merge_ind == "FALSE") %>%
-  dplyr::select(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1, BEUMC_S2, BEUMC_S3, SLOPE_MOD, SITE_M3A, SNOW_CODE, ABOVE_ELEV_THOLD, CROWN_ALL_1, CROWN_ALL_2, CROWN_ALL_3, STRCT_S1, STAND_A1)
+  dplyr::select(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC, SLOPE_MOD, SITE_M3A, SNOW_CODE, ABOVE_ELEV_THOLD, CROWN_ALL, STRCT_S, STAND_A)
 
 if(nrow(check)>0){
   print("RRM output was not fully merged with spatial map. Check to see which variables did not match up. Mismatching values are only expected for missing LUT fields.")
 }
 
 SkWERM_final <- clean_vri_bem_output(vri_bem = SkWERM_VRI_BEM_WHR)
+skwerm_final_path <- clean_vri_bem_output(vri_bem = Moose_SkWERM, min_area_m2 = 1000)

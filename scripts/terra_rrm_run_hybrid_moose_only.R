@@ -35,8 +35,12 @@ run_hybrid_moose_only <- function(
 
   time_step <- function(step_name, expr) {
     step_started_at <- proc.time()[["elapsed"]]
+    step_started_clock <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+    message(sprintf("[%s] START %s", step_started_clock, step_name))
     value <- eval.parent(substitute(expr))
     elapsed_seconds <- unname(proc.time()[["elapsed"]] - step_started_at)
+    step_finished_clock <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+    message(sprintf("[%s] END %s (%.3fs)", step_finished_clock, step_name, elapsed_seconds))
 
     step_timings[[length(step_timings) + 1L]] <<- data.table(
       step = step_name,
@@ -385,4 +389,4 @@ run_hybrid_moose_only <- function(
 
 
 # Run with defaults ---------------------------------------------------------
-run_hybrid_moose_only()
+run_hybrid_moose_only(aoi_wkt = "POLYGON ((829503.3021177112 830185.9691764998, 829503.3021177112 1265295.832023501, 1343908.3780822882 1265295.832023501, 1343908.3780822882 830185.9691764998, 829503.3021177112 830185.9691764998))")

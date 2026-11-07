@@ -35,7 +35,7 @@ aoi_outside_wkt <- "POLYGON ((5000 5000, 6000 5000, 6000 6000, 5000 6000, 5000 5
 # Tests
 # ---------------------------------------------------------------------------
 
-test_that("filtered_views returns matching rows for overlapping AOI", {
+test_that("filter_views_aoi returns matching rows for overlapping AOI", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -44,7 +44,7 @@ test_that("filtered_views returns matching rows for overlapping AOI", {
 
   # Should not error and should find rows
   expect_error(
-    filtered_views(conn, aoi_inside_wkt,
+    filter_views_aoi(conn, aoi_inside_wkt,
                    tables = c("VRI", "BEM"),
                    materialize = TRUE,
                    build_spatial_index = FALSE),
@@ -58,14 +58,14 @@ test_that("filtered_views returns matching rows for overlapping AOI", {
   expect_equal(n_bem, 1L)
 })
 
-test_that("filtered_views returns 0 rows for non-overlapping AOI", {
+test_that("filter_views_aoi returns 0 rows for non-overlapping AOI", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
   make_spatial_tbl(conn, "VRI", x0 = 1000, y0 = 1000, x1 = 2000, y1 = 2000)
 
   expect_error(
-    filtered_views(conn, aoi_outside_wkt,
+    filter_views_aoi(conn, aoi_outside_wkt,
                    tables = c("VRI"),
                    materialize = TRUE,
                    build_spatial_index = FALSE),
@@ -76,7 +76,7 @@ test_that("filtered_views returns 0 rows for non-overlapping AOI", {
   expect_equal(n_vri, 0L)
 })
 
-test_that("filtered_views skips missing tables", {
+test_that("filter_views_aoi skips missing tables", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -84,7 +84,7 @@ test_that("filtered_views skips missing tables", {
 
   # BEM does not exist — should not error, should still filter VRI
   expect_error(
-    filtered_views(conn, aoi_inside_wkt,
+    filter_views_aoi(conn, aoi_inside_wkt,
                    tables = c("VRI", "BEM"),
                    materialize = TRUE,
                    build_spatial_index = FALSE),
@@ -100,7 +100,7 @@ test_that("filtered_views skips missing tables", {
   expect_equal(v_bem_exists, 0L)
 })
 
-test_that("filtered_views geographic-CRS guard triggers correct error", {
+test_that("filter_views_aoi geographic-CRS guard triggers correct error", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -110,19 +110,19 @@ test_that("filtered_views geographic-CRS guard triggers correct error", {
   geo_wkt <- "POLYGON ((-130 54, -115 54, -115 60, -130 60, -130 54))"
 
   expect_error(
-    filtered_views(conn, geo_wkt, tables = c("VRI")),
+    filter_views_aoi(conn, geo_wkt, tables = c("VRI")),
     regexp = "lat/lon"
   )
 })
 
-test_that("filtered_views with materialize=FALSE creates views", {
+test_that("filter_views_aoi with materialize=FALSE creates views", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
   make_spatial_tbl(conn, "VRI", x0 = 1000, y0 = 1000, x1 = 2000, y1 = 2000)
 
   expect_error(
-    filtered_views(conn, aoi_inside_wkt,
+    filter_views_aoi(conn, aoi_inside_wkt,
                    tables = c("VRI"),
                    materialize = FALSE),
     regexp = NA
@@ -135,16 +135,16 @@ test_that("filtered_views with materialize=FALSE creates views", {
   expect_equal(v_view, 1L)
 })
 
-test_that("filtered_views is idempotent (second call re-filters correctly)", {
+test_that("filter_views_aoi is idempotent (second call re-filters correctly)", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
   make_spatial_tbl(conn, "VRI", x0 = 1000, y0 = 1000, x1 = 2000, y1 = 2000)
 
-  filtered_views(conn, aoi_inside_wkt,  tables = c("VRI"),
+  filter_views_aoi(conn, aoi_inside_wkt,  tables = c("VRI"),
                  materialize = TRUE, build_spatial_index = FALSE)
   # Second call with a non-overlapping AOI should overwrite V_VRI to 0 rows
-  filtered_views(conn, aoi_outside_wkt, tables = c("VRI"),
+  filter_views_aoi(conn, aoi_outside_wkt, tables = c("VRI"),
                  materialize = TRUE, build_spatial_index = FALSE)
 
   n_vri <- DBI::dbGetQuery(conn, "SELECT count(*) AS n FROM V_VRI")$n
@@ -154,7 +154,7 @@ test_that("filtered_views is idempotent (second call re-filters correctly)", {
 # ---------------------------------------------------------------------------
 # Persistent-DB round-trip: write → CHECKPOINT → close → reopen → filter
 # This reproduces the scenario where source tables were checkpointed in a
-# previous session (init_db) and the connection is reopened for filtered_views.
+# previous session (init_db) and the connection is reopened for filter_views_aoi.
 # The && bounding-box operator had a known interaction with DuckDB's CHECKPOINT
 # that caused it to return 0 rows on checkpointed persistent tables; this test
 # guards against regressions.
@@ -180,7 +180,7 @@ make_persistent_spatial_tbl <- function(dbpath, tbl, x0, y0, x1, y1) {
   invisible(dbpath)
 }
 
-test_that("filtered_views finds rows in checkpointed persistent tables", {
+test_that("filter_views_aoi finds rows in checkpointed persistent tables", {
   dbpath <- tempfile(fileext = ".duckdb")
   on.exit(unlink(c(dbpath, paste0(dbpath, ".wal"))), add = TRUE)
 
@@ -196,11 +196,11 @@ test_that("filtered_views finds rows in checkpointed persistent tables", {
   DBI::dbExecute(conn, "INSTALL spatial; LOAD spatial;")
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE), add = TRUE)
 
-  # filtered_views must find rows even though the tables were checkpointed in
+  # filter_views_aoi must find rows even though the tables were checkpointed in
   # a previous session.  The polygon at (1000,1000)-(2000,2000) overlaps the
   # AOI at (500,500)-(2500,2500).
   expect_error(
-    filtered_views(conn, aoi_inside_wkt,
+    filter_views_aoi(conn, aoi_inside_wkt,
                    tables = c("VRI", "BEM"),
                    materialize = TRUE,
                    build_spatial_index = FALSE),
@@ -214,7 +214,7 @@ test_that("filtered_views finds rows in checkpointed persistent tables", {
   expect_equal(n_bem, 1L)
 })
 
-test_that("filtered_views returns 0 rows for non-overlapping AOI on persistent tables", {
+test_that("filter_views_aoi returns 0 rows for non-overlapping AOI on persistent tables", {
   dbpath <- tempfile(fileext = ".duckdb")
   on.exit(unlink(c(dbpath, paste0(dbpath, ".wal"))), add = TRUE)
 
@@ -226,7 +226,7 @@ test_that("filtered_views returns 0 rows for non-overlapping AOI on persistent t
   DBI::dbExecute(conn, "INSTALL spatial; LOAD spatial;")
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE), add = TRUE)
 
-  filtered_views(conn, aoi_outside_wkt,
+  filter_views_aoi(conn, aoi_outside_wkt,
                  tables = c("VRI"),
                  materialize = TRUE,
                  build_spatial_index = FALSE)
@@ -241,14 +241,14 @@ test_that("filtered_views returns 0 rows for non-overlapping AOI on persistent t
 # and the memory-saving path is exercised without needing millions of rows.
 # ---------------------------------------------------------------------------
 
-test_that("filtered_views with large_table_rows=0 still returns correct row count", {
+test_that("filter_views_aoi with large_table_rows=0 still returns correct row count", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
   make_spatial_tbl(conn, "VRI", x0 = 1000, y0 = 1000, x1 = 2000, y1 = 2000)
 
   expect_error(
-    filtered_views(conn, aoi_inside_wkt,
+    filter_views_aoi(conn, aoi_inside_wkt,
                    tables = c("VRI"),
                    materialize = TRUE,
                    build_spatial_index = FALSE,
@@ -259,12 +259,12 @@ test_that("filtered_views with large_table_rows=0 still returns correct row coun
   n_vri <- DBI::dbGetQuery(conn, "SELECT count(*) AS n FROM V_VRI")$n
   expect_equal(n_vri, 1L)
 
-  # preserve_insertion_order must be restored to TRUE after filtered_views
+  # preserve_insertion_order must be restored to TRUE after filter_views_aoi
   pio <- DBI::dbGetQuery(conn, "SELECT current_setting('preserve_insertion_order') AS v")$v
   expect_true(tolower(pio) == "true")
 })
 
-test_that("filtered_views never lowers an existing memory_limit for large tables", {
+test_that("filter_views_aoi never lowers an existing memory_limit for large tables", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -279,13 +279,13 @@ test_that("filtered_views never lowers an existing memory_limit for large tables
   # decimal but reports back in GiB binary, e.g. "13.0 GiB").
   lim_before <- DBI::dbGetQuery(conn, "SELECT value FROM duckdb_settings() WHERE name = 'memory_limit'")$value
 
-  filtered_views(conn, aoi_inside_wkt,
+  filter_views_aoi(conn, aoi_inside_wkt,
                  tables = c("VRI"),
                  materialize = TRUE,
                  build_spatial_index = FALSE,
                  large_table_rows = 0,       # force large-table path
                  vri_mem_limit = "6GB")      # lower than 14GB → must be ignored
-
+filter_views_aoi
   lim_after <- DBI::dbGetQuery(conn, "SELECT value FROM duckdb_settings() WHERE name = 'memory_limit'")$value
   expect_equal(lim_after, lim_before)
 })

@@ -41,7 +41,7 @@ Raising the limit lets DuckDB evict clean (checkpointed) pages from the
 returns. Default \code{"6GB"}.}
 
 \item{result_tbl}{Character. Name of the (temp) table written to \code{conn}
-with the corrected result.  Defaults to \code{"VRIBEM_CORRECTIONS"}, which
+with the corrected result.  Defaults to "VRIBEM", which
 replaces the input table in-place.}
 }
 \value{

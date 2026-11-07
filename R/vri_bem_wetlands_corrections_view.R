@@ -20,7 +20,7 @@ vri_bem_wetlands_corrections_view <- function(conn, vri_bem = "VRIBEM_CORRECTION
   tbl_name <- result_tbl
 
   # Ensure the wetlands source is materialized with an RTREE index so the
-  # spatial aggregation below can use the index.  If `filtered_views()` was
+  # spatial aggregation below can use the index.  If `filter_views_aoi()` was
   # called with `materialize = TRUE` (default), V_WETLANDS is already an
   # indexed table and we use it as-is.  Otherwise we materialize it here.
   wl_src <- wetlands
@@ -50,7 +50,7 @@ vri_bem_wetlands_corrections_view <- function(conn, vri_bem = "VRIBEM_CORRECTION
   }
 
   DBI::dbExecute(conn, sprintf("
-    CREATE OR REPLACE TEMP TABLE %s AS (
+    CREATE OR REPLACE TABLE %s AS (
       WITH vri_bem AS (SELECT *, ROW_NUMBER() OVER (ORDER BY TEIS_ID, FEATURE_ID) AS row_id FROM %s)           
       SELECT vri_bem.*, 
         wl.Area_wetland,

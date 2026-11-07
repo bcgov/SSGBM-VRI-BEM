@@ -6,7 +6,7 @@
 #' It will contain all VRI and BEM fields.
 #' BGC fields from VRI will have priority over matching BEM fields.
 #' @export
-vribem_view <- function(conn, validate_intersect = FALSE) {
+merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE) {
 
   # check if BEM contains duplicate TEIS_ID
   res <- DBI::dbGetQuery(conn, "
@@ -21,12 +21,12 @@ vribem_view <- function(conn, validate_intersect = FALSE) {
   if (res$NB > 0) {
     warning(
       sprintf(
-        "vribem_view: %d duplicate TEIS_ID(s) found in V_BEM — deduplicating in-place (keeping first occurrence). Consider reloading BEM with `init_bem()`.",
+        "merge_vri_bem_duckdb: %d duplicate TEIS_ID(s) found in V_BEM — deduplicating in-place (keeping first occurrence). Consider reloading BEM with `init_bem()`.",
         res$NB
       ),
       call. = FALSE
     )
-    # V_BEM is a persistent TABLE when filtered_views() ran with materialize=TRUE
+    # V_BEM is a persistent TABLE when filter_views_aoi() ran with materialize=TRUE
     # (the default).  For the materialize=FALSE view case we replace the view
     # with a one-time deduplicated TEMP TABLE so the join below is always clean.
     # Check views first: a TEMP VIEW shadows a base TABLE of the same name, so
@@ -72,12 +72,9 @@ vribem_view <- function(conn, validate_intersect = FALSE) {
           ST_Intersection(BEM.Shape, VRI.Shape) Shape,
           ST_Area(ST_Intersection(BEM.Shape, VRI.Shape)) Shape_Area,
           VRI.Shape AS VRI_Shape, 
-          ST_Area(VRI.Shape) AS VRI_Area 
-          
-
-          
-        
-        FROM V_VRI VRI
+          ST_Area(VRI.Shape) AS VRI_Area, 
+          vri.PEM_PRED_CLASS PEM_PRED_CLASS       
+        FROM VRI_AND_PEM VRI
         JOIN V_BEM BEM
             ON ST_Intersects(BEM.Shape, VRI.Shape)
       ) a
@@ -97,7 +94,7 @@ vribem_view <- function(conn, validate_intersect = FALSE) {
     DBI::dbExecute(conn, "
       CREATE OR REPLACE TEMP VIEW V_MISSINGBEM AS (
         SELECT V1.FEATURE_ID
-        FROM V_VRI V1
+        FROM VRI_AND_PEM V1
         LEFT JOIN V_VRIBEM V2
           ON V1.FEATURE_ID = V2.FEATURE_ID
         WHERE V2.FEATURE_ID IS NULL

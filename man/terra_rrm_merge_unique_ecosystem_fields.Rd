@@ -7,6 +7,7 @@
 terra_rrm_merge_unique_ecosystem_fields(
   x,
   unique_ecosystem_dt,
+  available_codes = NULL,
   filename = NULL,
   overwrite = FALSE
 )

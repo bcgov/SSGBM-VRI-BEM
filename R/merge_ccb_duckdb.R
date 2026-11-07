@@ -257,7 +257,7 @@ merge_geometry_duckdb <- function(conn,
 #'   Defaults to `"VRIBEM_ELEVATION"`.
 #' @param ccb_tbl Character. Name of the CCB table / view in `conn`.
 #'   Defaults to `"V_CCB"` (the AOI-filtered view created by
-#'   [filtered_views()]).
+#'   [filter_views_aoi()]).
 #' @param tolerance_m2 Numeric. Minimum polygon area (m²) to retain.
 #'   Default `10`.
 #' @param result_tbl Character. Name of the result temp table.

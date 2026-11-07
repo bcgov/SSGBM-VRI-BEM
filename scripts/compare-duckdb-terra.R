@@ -94,7 +94,7 @@ get_duckdb_nested_bboxes <- function(conn, master_wkt = NULL, scales = c(0.001, 
   
   return(result)
 }
-get_duckdb_nested_bboxes(conn)
+get_duckdb_nested_bboxes(conn, scales = 0.1)
 library(bench)
 library(ggplot2)
 library(tidyr)

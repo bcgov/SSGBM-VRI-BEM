@@ -42,9 +42,9 @@ test_that("amend_large_polygons_duckdb completes without OOM on full Skeena data
     sf::st_union() |>
     sf::st_as_text()
 
-  filtered_views(conn, aoi_wkt, build_spatial_index = FALSE)
+  filter_views_aoi(conn, aoi_wkt, build_spatial_index = FALSE)
 
-  vribem_view(conn, validate_intersect = FALSE)
+  merge_vri_bem_duckdb(conn, validate_intersect = FALSE)
 
   expect_no_error(
     amend_large_polygons_duckdb(conn,

@@ -6,6 +6,18 @@
 \usage{
 create_RRM_ecosystem_huckleberry_duckdb(conn, vri_bem_tbl)
 }
+\arguments{
+\item{conn}{A DuckDB connection with the spatial extension loaded.}
+
+\item{vri_bem_tbl}{Character. Name of the VRI-BEM table. Must contain a
+\code{Shape} geometry column, decile fields (\code{SDEC_1–3},
+  \code{BEUMC_S1–3}, \code{FORESTED_1–3}, \code{CROWN_ALL_1–3},
+  \code{STRCT_S1–3}, \code{STAND_A1–3}), projected age-class columns
+(\code{STS_i_Age_*}, \code{STAND_i_Age_*} for \code{i} in 1–3), and
+grouping columns (\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON},
+\code{BGC_VRT}, \code{BGC_PHASE}, \code{SLOPE_MOD}, \code{SITE_M3A},
+\code{SNOW_CODE}, \code{ABOVE_ELEV_THOLD}).}
+}
 \value{
 A \code{data.frame} with columns \code{ECO_SEC}, \code{BGC_ZONE},
 \code{BGC_SUBZON}, \code{BGC_VRT}, \code{BGC_PHASE}, \code{HUCK_ASP},
@@ -16,4 +28,8 @@ A \code{data.frame} with columns \code{ECO_SEC}, \code{BGC_ZONE},
 Replicates \code{create_RRM_ecosystem_huckleberry()} entirely inside DuckDB.
 Only actual (non-projected) ecosystems are included, and the group-by keys
 differ from the moose/bear variants.
+}
+\details{
+The table must additionally contain \code{HUCK_ASP} and
+\code{HUCK_ELEV_Thold} columns.
 }

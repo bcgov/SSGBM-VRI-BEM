@@ -18,24 +18,16 @@
 #' @export
 create_unique_ecosystem_dt <- function(conn, vri_bem, current_unique_ecosystem_csv = NULL) {
 
+
   unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
     paste0("
-      SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, count(*) AS FREQ
+      SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, SITE_M3A, count(*) AS FREQ
       FROM (
-        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC
+        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC, SITE_M3A
         FROM ", vri_bem, " 
-        WHERE SDEC_1 > 0
-        UNION ALL
-        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S2 AS BEU_MC 
-        FROM ", vri_bem, " 
-        WHERE SDEC_2 > 0
-        UNION ALL
-        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S3 AS BEU_MC 
-        FROM ", vri_bem, " 
-        WHERE SDEC_3 > 0
       ) AS sq
-      GROUP BY 1, 2, 3, 4, 5;"))|> setDT()
-  
+      GROUP BY 1, 2, 3, 4, 5, 6;")) |> setDT()
+
   if (!is.null(current_unique_ecosystem_csv)) {
     current_unique_ecosysteme_dt <- fread(current_unique_ecosystem_csv)
     format_unique_ecosystem_dt(current_unique_ecosysteme_dt)

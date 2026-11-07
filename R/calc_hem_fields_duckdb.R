@@ -42,7 +42,7 @@
 calc_hem_fields_duckdb <- function(conn,
                                    vri_bem_tbl,
                                    fire_tbl         = "V_FIRE",
-                                   harvest_year_col = "HARVEST_START_YEAR_CALENDAR",
+                                   harvest_year_col = "MRSRD_Y",
                                    age_cl_sts_col   = "VRI_AGE_CL_STS",
                                    current_year     = as.integer(format(Sys.Date(), "%Y"))) {
 
@@ -76,7 +76,7 @@ calc_hem_fields_duckdb <- function(conn,
   # ── 2. fire_pct via spatial intersection ─────────────────────────────────
   # Ensure the fire source is a materialized table with an RTREE index so
   # DuckDB can prune candidates before computing ST_Intersection.
-  # If filtered_views() already produced an indexed table (materialize = TRUE),
+  # If filter_views_aoi() already produced an indexed table (materialize = TRUE),
   # we use it directly; otherwise we materialise here.
   tmp_fire_geom <- "_tmp_hemf_fire_geom"
   tmp_fire      <- "_tmp_hemf_fire"

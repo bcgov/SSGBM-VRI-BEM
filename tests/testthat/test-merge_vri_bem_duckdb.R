@@ -12,7 +12,7 @@ make_conn <- function() {
   conn
 }
 
-# Populate the minimal tables required by vribem_view:
+# Populate the minimal tables required by merge_vri_bem_duckdb:
 #   VRI, BEM, V_VRI, V_BEM, V_RIVERS
 # All tables use BC Albers-like metre coordinates.
 # `bem_rows` is a list of lists, each with:
@@ -129,16 +129,16 @@ make_vribem_env <- function(conn,
 }
 
 # ---------------------------------------------------------------------------
-# Tests: vribem_view with no duplicates
+# Tests: merge_vri_bem_duckdb with no duplicates
 # ---------------------------------------------------------------------------
 
-test_that("vribem_view creates V_VRIBEM with expected rows for overlapping polygons", {
+test_that("merge_vri_bem_duckdb creates V_VRIBEM with expected rows for overlapping polygons", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
   make_vribem_env(conn)
 
-  expect_no_error(vribem_view(conn, validate_intersect = FALSE))
+  expect_no_error(merge_vri_bem_duckdb(conn, validate_intersect = FALSE))
 
   rows <- DBI::dbGetQuery(conn, "SELECT count(*) AS n FROM V_VRIBEM")$n
   expect_equal(rows, 1L)
@@ -148,7 +148,7 @@ test_that("vribem_view creates V_VRIBEM with expected rows for overlapping polyg
 # Tests: duplicate TEIS_ID in V_BEM (materialized table path)
 # ---------------------------------------------------------------------------
 
-test_that("vribem_view deduplicates V_BEM (table) and emits a warning", {
+test_that("merge_vri_bem_duckdb deduplicates V_BEM (table) and emits a warning", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -164,7 +164,7 @@ test_that("vribem_view deduplicates V_BEM (table) and emits a warning", {
 
   # Should warn about duplicates (native warning(), not logger message)
   expect_warning(
-    vribem_view(conn, validate_intersect = FALSE),
+    merge_vri_bem_duckdb(conn, validate_intersect = FALSE),
     regexp = "duplicate TEIS_ID"
   )
 
@@ -177,7 +177,7 @@ test_that("vribem_view deduplicates V_BEM (table) and emits a warning", {
   expect_equal(n_vribem, 1L)
 })
 
-test_that("vribem_view deduplicates V_BEM (view path) and emits a warning", {
+test_that("merge_vri_bem_duckdb deduplicates V_BEM (view path) and emits a warning", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -198,7 +198,7 @@ test_that("vribem_view deduplicates V_BEM (view path) and emits a warning", {
   DBI::dbExecute(conn, "CREATE VIEW V_BEM AS SELECT * FROM BEM")
 
   expect_warning(
-    vribem_view(conn, validate_intersect = FALSE),
+    merge_vri_bem_duckdb(conn, validate_intersect = FALSE),
     regexp = "duplicate TEIS_ID"
   )
 

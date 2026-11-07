@@ -35,9 +35,11 @@
 #'   `V_` tables on demand. Restored to the original value when the function
 #'   returns. Default `"6GB"`.
 #' @param result_tbl Character. Name of the (temp) table written to `conn`
-#'   with the corrected result.  Defaults to `"VRIBEM_CORRECTIONS"`, which
+#'   with the corrected result.  Defaults to "VRIBEM", which
 #'   replaces the input table in-place.
+#' 
 #' @return The name of the result table (`result_tbl`) invisibly.
+#' 
 #' @import DBI
 #' @import duckdb
 #' @export
@@ -72,7 +74,7 @@ correct_small_lakes_duckdb <- function(conn,
     )
     if (!identical(result_tbl, vri_bem_tbl)) {
       DBI::dbExecute(conn, sprintf(
-        "CREATE OR REPLACE TEMP TABLE %s AS SELECT * FROM %s;",
+        "CREATE OR REPLACE TABLE %s AS SELECT * FROM %s;",
         result_tbl, vri_bem_tbl
       ))
     }
@@ -300,7 +302,7 @@ correct_small_lakes_duckdb <- function(conn,
     logger::log_info("correct_small_lakes_duckdb: no non-lake rows intersect lakes. Skipping.")
     if (!identical(result_tbl, vri_bem_tbl)) {
       DBI::dbExecute(conn, sprintf(
-        "CREATE OR REPLACE TEMP TABLE %s AS SELECT * FROM %s;",
+        "CREATE OR REPLACE TABLE %s AS SELECT * FROM %s;",
         result_tbl, vri_bem_tbl
       ))
     }
@@ -414,7 +416,7 @@ correct_small_lakes_duckdb <- function(conn,
   try(DBI::dbExecute(conn, sprintf("DROP VIEW IF EXISTS %s;", result_tbl)), silent = TRUE)
 
   DBI::dbExecute(conn, sprintf(
-    "CREATE OR REPLACE TEMP TABLE %s AS
+    "CREATE OR REPLACE TABLE %s AS
      SELECT %s FROM %s
      UNION ALL
      SELECT * FROM %s

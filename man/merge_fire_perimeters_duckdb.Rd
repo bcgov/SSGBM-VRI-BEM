@@ -6,7 +6,7 @@
 \usage{
 merge_fire_perimeters_duckdb(
   conn,
-  vri_bem_tbl = "VRIBEM_CCB",
+  vri_bem_tbl = "VRIBEM_FDL",
   fire_tbl = "V_FIRE"
 )
 }
@@ -14,7 +14,7 @@ merge_fire_perimeters_duckdb(
 \item{conn}{A \code{duckdb_connection} object (as returned by \code{\link[=init_conn]{init_conn()}}).}
 
 \item{vri_bem_tbl}{Character. Name of the VRI-BEM table to modify in-place.
-Default \code{"VRIBEM_CCB"}.}
+Default \code{"VRIBEM_FDL"}.}
 
 \item{fire_tbl}{Character. Name of the fire perimeters table/view in \code{conn}.
 Must contain a \code{Shape} geometry column and a \code{FIRE_YEAR} integer column.
