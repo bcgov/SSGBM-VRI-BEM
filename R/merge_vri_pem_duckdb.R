@@ -228,10 +228,44 @@ merge_vri_pem_duckdb <- function(conn) {
 
 
   any_non_forested_pem <- duckdb_any_value(conn, "VRI_AND_PEM", "PEM_PRED_CLASS", "non-forested")
-  #Check if any non-forested if so use BEM  
-  ## Otherwise determine which steps of process only apply to BEM and skip them if possible.
+  invisible("VRI_AND_PEM")
+}
 
-  
 
-  
+#' Apply PEM predicted class as BEUMC_S1 with BEM fallback for non-forested units
+#'
+#' When `PEM_PRED_CLASS` is present on `vri_bem_tbl` and is neither `NULL` nor
+#' `'non-forested'`, sets `BEUMC_S1 = PEM_PRED_CLASS`, `SDEC_1 = 10`, and zeroes
+#' out `SDEC_2` / `SDEC_3`. Polygons where `PEM_PRED_CLASS IS NULL` or
+#' `LOWER(PEM_PRED_CLASS) = 'non-forested'` retain their BEM deciles (`BEUMC_S1..3`,
+#' `SDEC_1..3`).
+#'
+#' @param conn A DuckDB connection.
+#' @param vri_bem_tbl Character. Name of the VRI-BEM table in DuckDB.
+#' @return Invisibly returns `vri_bem_tbl`.
+#' @export
+apply_pem_beu_duckdb <- function(conn, vri_bem_tbl = "VRIBEM") {
+  stopifnot(DBI::dbIsValid(conn))
+  cols <- DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", vri_bem_tbl))$name
+  if (!"PEM_PRED_CLASS" %in% cols) {
+    return(invisible(vri_bem_tbl))
+  }
+
+  DBI::dbExecute(
+    conn,
+    sprintf(
+      "UPDATE %s
+       SET BEUMC_S1 = PEM_PRED_CLASS,
+           SDEC_1   = 10,
+           SDEC_2   = 0,
+           SDEC_3   = 0,
+           BEUMC_S2 = NULL,
+           BEUMC_S3 = NULL
+       WHERE PEM_PRED_CLASS IS NOT NULL
+         AND TRIM(PEM_PRED_CLASS) != ''
+         AND LOWER(TRIM(PEM_PRED_CLASS)) != 'non-forested';",
+      vri_bem_tbl
+    )
+  )
+  invisible(vri_bem_tbl)
 }

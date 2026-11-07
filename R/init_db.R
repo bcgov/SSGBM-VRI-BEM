@@ -485,6 +485,8 @@ init_burn <- function(conn = init_conn(),
   )
 }
 
+#' @rdname init
+#' @export
 init_pem <- function(conn = init_conn(), 
                      ask = interactive(),
                      dsn = NULL,

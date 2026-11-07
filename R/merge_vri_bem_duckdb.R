@@ -1,12 +1,15 @@
 #' Create VRIBEM view
 #' @param conn A duckdb connection.
 #' @param validate_intersect Boolean, display a message for non intersecting VRI and BEM shape.
+#' @param vri_tbl Optional character name of the VRI table/view to join against
+#'   `V_BEM`. When `NULL` (default), automatically uses `"VRI_AND_PEM"` if
+#'   present on `conn`, otherwise `"V_VRI"`.
 #' @details
 #' This function will create view `V_VRIBEM` and `V_VRIBEM_INTERSECTION` on `conn`.
 #' It will contain all VRI and BEM fields.
 #' BGC fields from VRI will have priority over matching BEM fields.
 #' @export
-merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE) {
+merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE, vri_tbl = NULL) {
 
   # check if BEM contains duplicate TEIS_ID
   res <- DBI::dbGetQuery(conn, "
@@ -53,8 +56,24 @@ merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE) {
     }
   }
 
-  vri_columns <- DBI::dbGetQuery(conn, "PRAGMA table_info('VRI')")$name |> setdiff("Shape")
-  bem_columns <- DBI::dbGetQuery(conn, "PRAGMA table_info('BEM')")$name |> setdiff("Shape")
+  if (is.null(vri_tbl)) {
+    has_vri_pem <- nrow(DBI::dbGetQuery(
+      conn,
+      "SELECT 1 FROM duckdb_tables() WHERE table_name = 'VRI_AND_PEM'
+       UNION ALL
+       SELECT 1 FROM duckdb_views() WHERE view_name = 'VRI_AND_PEM'"
+    )) > 0L
+    vri_tbl <- if (has_vri_pem) "VRI_AND_PEM" else "V_VRI"
+  }
+
+  vri_src_columns <- DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", vri_tbl))$name |> setdiff("Shape")
+  bem_columns <- DBI::dbGetQuery(conn, "PRAGMA table_info('V_BEM')")$name |> setdiff("Shape")
+  has_pem_col <- "PEM_PRED_CLASS" %in% vri_src_columns
+  vri_select_cols <- setdiff(
+    vri_src_columns,
+    c("VRI_BEC_ZONE", "VRI_BEC_SUBZON", "VRI_BEC_VRT", "VRI_BEC_PHASE", "Shape_Area", "Area_Ha", "PEM_PRED_CLASS")
+  )
+  pem_select_sql <- if (has_pem_col) ",\n          VRI.PEM_PRED_CLASS AS PEM_PRED_CLASS" else ""
 
   DBI::dbExecute(conn, paste0("
     CREATE OR REPLACE TEMP VIEW V_VRIBEM AS ( 
@@ -63,7 +82,7 @@ merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE) {
         EXISTS (SELECT 1 FROM V_RIVERS riv WHERE ST_Intersects(riv.Shape, a.Shape)) AS INTERSECTS_RIVER
       FROM  (  
         SELECT 
-          ", paste0("VRI.", setdiff(vri_columns, c("VRI_BEC_ZONE","VRI_BEC_SUBZON","VRI_BEC_VRT","VRI_BEC_PHASE","Shape_Area","Area_Ha")), collapse = ","),",
+          ", paste0("VRI.", vri_select_cols, collapse = ","),",
           coalesce(VRI.VRI_BEC_ZONE, BEM.BGC_ZONE) BGC_ZONE,
           coalesce(VRI.VRI_BEC_SUBZON, BEM.BGC_SUBZON) BGC_SUBZON,
           coalesce(VRI.VRI_BEC_VRT, BEM.BGC_VRT::VARCHAR) BGC_VRT,
@@ -72,9 +91,9 @@ merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE) {
           ST_Intersection(BEM.Shape, VRI.Shape) Shape,
           ST_Area(ST_Intersection(BEM.Shape, VRI.Shape)) Shape_Area,
           VRI.Shape AS VRI_Shape, 
-          ST_Area(VRI.Shape) AS VRI_Area, 
-          vri.PEM_PRED_CLASS PEM_PRED_CLASS       
-        FROM VRI_AND_PEM VRI
+          ST_Area(VRI.Shape) AS VRI_Area",
+          pem_select_sql, "
+        FROM ", vri_tbl, " VRI
         JOIN V_BEM BEM
             ON ST_Intersects(BEM.Shape, VRI.Shape)
       ) a
@@ -91,15 +110,15 @@ merge_vri_bem_duckdb <- function(conn, validate_intersect = FALSE) {
   
 
   if (isTRUE(validate_intersect)) {
-    DBI::dbExecute(conn, "
+    DBI::dbExecute(conn, sprintf("
       CREATE OR REPLACE TEMP VIEW V_MISSINGBEM AS (
         SELECT V1.FEATURE_ID
-        FROM VRI_AND_PEM V1
+        FROM %s V1
         LEFT JOIN V_VRIBEM V2
           ON V1.FEATURE_ID = V2.FEATURE_ID
         WHERE V2.FEATURE_ID IS NULL
       );
-    ")
+    ", vri_tbl))
     fid <- DBI::dbGetQuery(conn, "SELECT FEATURE_ID FROM V_MISSINGBEM")
     .n <- length(fid$FEATURE_ID)
     msg <- if (length(fid$FEATURE_ID) > 50) " (first 50)" else ""

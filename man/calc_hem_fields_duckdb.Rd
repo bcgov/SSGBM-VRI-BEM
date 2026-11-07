@@ -8,7 +8,7 @@ calc_hem_fields_duckdb(
   conn,
   vri_bem_tbl,
   fire_tbl = "V_FIRE",
-  harvest_year_col = "MRSRD_Y",
+  harvest_year_col = NULL,
   age_cl_sts_col = "VRI_AGE_CL_STS",
   current_year = as.integer(format(Sys.Date(), "\%Y"))
 )

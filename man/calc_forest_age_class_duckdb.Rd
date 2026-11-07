@@ -7,7 +7,8 @@
 calc_forest_age_class_duckdb(
   conn,
   vri_bem_tbl,
-  most_recent_harvest_year = as.integer(format(Sys.Date(), "\%Y"))
+  most_recent_harvest_year = as.integer(format(Sys.Date(), "\%Y")),
+  harvest_year_col = "HARVEST_START_YEAR_CALENDAR"
 )
 }
 \arguments{
@@ -15,9 +16,16 @@ calc_forest_age_class_duckdb(
 
 \item{vri_bem_tbl}{Character. Name of the VRI-BEM table to modify in-place.}
 
-\item{most_recent_harvest_year}{Integer. The most recent harvest year used to
-override \code{PROJ_AGE_1} from \code{MRSRD_Y} (default: current calendar
-year via \code{as.integer(format(Sys.Date(), "\%Y"))}).}
+\item{most_recent_harvest_year}{Integer or character. Either an integer
+harvest year used to override \code{PROJ_AGE_1} from \code{MRSRD_Y}
+(default: current calendar year via
+\code{as.integer(format(Sys.Date(), "\%Y"))}), or a character string
+naming a CCB table in \code{conn} from which \code{MAX(harvest_year_col)}
+is queried.}
+
+\item{harvest_year_col}{Character. Column name in the CCB table when
+\code{most_recent_harvest_year} is a table name (default:
+\code{"HARVEST_START_YEAR_CALENDAR"}).}
 }
 \value{
 Invisibly returns \code{vri_bem_tbl}.

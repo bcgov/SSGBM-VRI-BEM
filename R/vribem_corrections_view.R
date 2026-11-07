@@ -122,7 +122,7 @@ vribem_corrections_view <- function(conn, vri_bem_tbl = "V_VRIBEM", beu_bec, cle
 
   ## CL - Cliff (line 470) ----
   fix_vri_bem_1st_eco(conn, tbl_name = result_tbl,
-    cond = "SMPL_TYPE IS NULL AND SLOPE_MOD IN ('q', 'z', ) AND NOT row_updated", 
+    cond = "SMPL_TYPE IS NULL AND SLOPE_MOD IN ('q', 'z') AND NOT row_updated", 
     beumc_s1 = "CL", 
     lbl_edit = "Updated to 10 CL because Slope Mod is q or z")
   

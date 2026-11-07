@@ -4,7 +4,13 @@
 \alias{create_RRM_ecosystem_moose_duckdb}
 \title{Create RRM ecosystem summary for moose inside DuckDB}
 \usage{
-create_RRM_ecosystem_moose_duckdb(conn, vri_bem_tbl)
+create_RRM_ecosystem_moose_duckdb(
+  conn,
+  vri_bem_tbl,
+  n_deciles = NULL,
+  terrain_counts_tbl = NULL,
+  poly_id_col = "poly_id"
+)
 }
 \arguments{
 \item{conn}{A DuckDB connection with the spatial extension loaded.}
@@ -17,6 +23,17 @@ create_RRM_ecosystem_moose_duckdb(conn, vri_bem_tbl)
 grouping columns (\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON},
 \code{BGC_VRT}, \code{BGC_PHASE}, \code{SLOPE_MOD}, \code{SITE_M3A},
 \code{SNOW_CODE}, \code{ABOVE_ELEV_THOLD}).}
+
+\item{n_deciles}{Optional integer (\code{1} or \code{3}). Auto-detected when \code{NULL}.}
+
+\item{terrain_counts_tbl}{Optional character name of a DuckDB cell-group
+terrain table (\code{POLY_TERRAIN_COUNTS}) produced by
+\code{merge_elevation_duckdb()}. When supplied, \code{SLOPE_MOD},
+\code{ABOVE_ELEV_THOLD}, and \code{Hectares} are evaluated at exact 25m raster pixel
+resolution.}
+
+\item{poly_id_col}{Character column in \code{vri_bem_tbl} linking to
+\code{terrain_counts_tbl$poly_id} (default \code{"poly_id"}).}
 }
 \value{
 See \code{\link{create_RRM_ecosystem_duckdb}}.

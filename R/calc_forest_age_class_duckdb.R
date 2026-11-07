@@ -2,9 +2,15 @@
 #'
 #' @param conn A DuckDB connection.
 #' @param vri_bem_tbl Character. Name of the VRI-BEM table to modify in-place.
-#' @param most_recent_harvest_year Integer. The most recent harvest year used to
-#'   override \code{PROJ_AGE_1} from \code{MRSRD_Y} (default: current calendar
-#'   year via \code{as.integer(format(Sys.Date(), "\%Y"))}).
+#' @param most_recent_harvest_year Integer or character. Either an integer
+#'   harvest year used to override \code{PROJ_AGE_1} from \code{MRSRD_Y}
+#'   (default: current calendar year via
+#'   \code{as.integer(format(Sys.Date(), "\%Y"))}), or a character string
+#'   naming a CCB table in \code{conn} from which \code{MAX(harvest_year_col)}
+#'   is queried.
+#' @param harvest_year_col Character. Column name in the CCB table when
+#'   \code{most_recent_harvest_year} is a table name (default:
+#'   \code{"HARVEST_START_YEAR_CALENDAR"}).
 #' @return Invisibly returns \code{vri_bem_tbl}.
 #' @details
 #' The function modifies \code{vri_bem_tbl} **in-place** by:
@@ -40,13 +46,26 @@
 #' @export
 calc_forest_age_class_duckdb <- function(conn,
                                          vri_bem_tbl,
-                                         most_recent_harvest_year = as.integer(format(Sys.Date(), "%Y"))) {
+                                         most_recent_harvest_year = as.integer(format(Sys.Date(), "%Y")),
+                                         harvest_year_col = "HARVEST_START_YEAR_CALENDAR") {
 
   stopifnot(DBI::dbIsValid(conn))
   stopifnot(is.character(vri_bem_tbl), nchar(vri_bem_tbl) > 0L)
-  stopifnot(is.integer(most_recent_harvest_year), length(most_recent_harvest_year) == 1L)
 
-  mrhy <- most_recent_harvest_year
+  if (is.character(most_recent_harvest_year) && length(most_recent_harvest_year) == 1L) {
+    ccb_tbl <- most_recent_harvest_year
+    mrhy_df <- DBI::dbGetQuery(
+      conn,
+      sprintf("SELECT CAST(MAX(%s) AS INTEGER) AS max_yr FROM %s", harvest_year_col, ccb_tbl)
+    )
+    mrhy <- as.integer(mrhy_df$max_yr[1L])
+    if (is.na(mrhy)) {
+      mrhy <- as.integer(format(Sys.Date(), "%Y"))
+    }
+  } else {
+    mrhy <- as.integer(most_recent_harvest_year)
+    stopifnot(is.integer(mrhy), length(mrhy) == 1L, !is.na(mrhy))
+  }
 
   # ── 1. Add output columns (no-op if they already exist) ─────────────────
   DBI::dbExecute(conn, sprintf(

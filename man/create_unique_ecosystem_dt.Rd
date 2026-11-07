@@ -4,7 +4,12 @@
 \alias{create_unique_ecosystem_dt}
 \title{Create summary data of unique ecosystem}
 \usage{
-create_unique_ecosystem_dt(conn, vri_bem, current_unique_ecosystem_csv = NULL)
+create_unique_ecosystem_dt(
+  conn,
+  vri_bem,
+  current_unique_ecosystem_csv = NULL,
+  n_deciles = NULL
+)
 }
 \arguments{
 \item{vri_bem}{sf object that represent BEM (broad ecosystem mapping) features}

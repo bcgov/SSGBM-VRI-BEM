@@ -42,7 +42,7 @@
 calc_hem_fields_duckdb <- function(conn,
                                    vri_bem_tbl,
                                    fire_tbl         = "V_FIRE",
-                                   harvest_year_col = "MRSRD_Y",
+                                   harvest_year_col = NULL,
                                    age_cl_sts_col   = "VRI_AGE_CL_STS",
                                    current_year     = as.integer(format(Sys.Date(), "%Y"))) {
 
@@ -166,6 +166,11 @@ calc_hem_fields_duckdb <- function(conn,
   existing_cols <- toupper(DBI::dbGetQuery(
     conn, sprintf("PRAGMA table_info('%s')", v)
   )$name)
+  if (is.null(harvest_year_col)) {
+    candidates <- c("HARVEST_YEAR", "MRSRD_Y", "HARVEST_START_YEAR_CALENDAR")
+    matched <- candidates[candidates %in% existing_cols]
+    harvest_year_col <- if (length(matched) > 0L) matched[1L] else "HARVEST_YEAR"
+  }
   if (toupper(harvest_year_col) %in% existing_cols) {
     dynamic_l_expr <- sprintf(
       "CASE WHEN (%s - TRY_CAST(%s AS INTEGER)) <= 31 THEN 1 ELSE 0 END",
@@ -182,17 +187,19 @@ calc_hem_fields_duckdb <- function(conn,
   # Inline sub-expressions shared across multiple SET clauses.
   # In a single UPDATE all SET expressions use OLD column values, so dependent
   # fields (Batch 2+3) must re-express their conditions using raw VRI columns.
+  # Use COALESCE(..., FALSE) so NULL in SPEC_CD_2 / SPEC_PCT_2 evaluates to FALSE
+  # under NOT (...) rather than SQL three-valued UNKNOWN.
   elev_ok     <- "TRY_CAST(ELEV AS DOUBLE) < 1501"
   slope_ok    <- "TRY_CAST(MEAN_SLOPE AS DOUBLE) < 81"
   age7_expr   <- paste0("TRY_CAST(", age_cl_sts_col, " AS DOUBLE) = 7")
   age20_expr  <- paste0("TRY_CAST(", age_cl_sts_col, " AS DOUBLE) = 20")
   persist_cond <- paste0(
-    "((TRY_CAST(PROJ_AGE_1 AS DOUBLE) > 60",
+    "COALESCE((TRY_CAST(PROJ_AGE_1 AS DOUBLE) > 60",
     " AND SPEC_CD_1 IN (", sq(decid_sp), ")",
     " AND TRY_CAST(SPEC_PCT_1 AS DOUBLE) > 60)",
     " OR (TRY_CAST(PROJ_AGE_1 AS DOUBLE) > 60",
     " AND SPEC_CD_2 IN (", sq(decid_sp), ")",
-    " AND TRY_CAST(SPEC_PCT_2 AS DOUBLE) > 60))"
+    " AND TRY_CAST(SPEC_PCT_2 AS DOUBLE) > 60), FALSE)"
   )
 
   sql_combined <- paste0(

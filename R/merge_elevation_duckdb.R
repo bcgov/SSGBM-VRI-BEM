@@ -22,6 +22,15 @@
 #' @param result_tbl Character. Name given to the (temp) table written to
 #'   `conn` that will hold the final result including the new columns.
 #'   Defaults to `vri_bem_tbl`.
+#' @param terrain_counts_tbl Optional character. When non-`NULL`, a DuckDB table
+#'   with this name is created during the single DEM pass containing
+#'   `(poly_id, terrain_bin, n_pixels, cell_area_m2)` for exact raster-resolution
+#'   RRM and BEU rule evaluation without a 60-band raster stack. Also adds a
+#'   persistent integer `poly_id` column (`1..N`) to `result_tbl`.
+#' @param index_raster_path Optional character path to a `.tif` file. When
+#'   non-`NULL`, a 2-band compressed GeoTIFF (`poly_id` as `INT4S`,
+#'   `terrain_bin` as `INT4S`) is written block-by-block during the same DEM
+#'   pass so that final 25m RRM rating/RSI rasters can be materialized in seconds.
 #' @return The name of the result table (`result_tbl`) invisibly.  The caller
 #'   can query `conn` directly, e.g. `duckdb::dbReadTable(conn, result_tbl)`.
 #' @details
@@ -54,10 +63,19 @@ merge_elevation_duckdb <- function(conn,
                                    elev_raster,
                                    elevation_threshold = 1500,
                                    terrain_raster = NULL,
-                                   result_tbl = vri_bem_tbl) {
+                                   result_tbl = vri_bem_tbl,
+                                   terrain_counts_tbl = NULL,
+                                   index_raster_path = NULL) {
 
   stopifnot(inherits(conn, "duckdb_connection"))
   stopifnot(is.character(vri_bem_tbl), length(vri_bem_tbl) == 1L)
+  if (!is.null(terrain_counts_tbl)) {
+    stopifnot(is.character(terrain_counts_tbl), length(terrain_counts_tbl) == 1L, nzchar(terrain_counts_tbl))
+  }
+  if (!is.null(index_raster_path)) {
+    stopifnot(is.character(index_raster_path), length(index_raster_path) == 1L, nzchar(index_raster_path))
+  }
+  need_terrain_bin <- !is.null(terrain_counts_tbl) || !is.null(index_raster_path)
 
   t0_total <- proc.time()[["elapsed"]]
   logger::log_info("merge_elevation_duckdb: starting (vri_bem_tbl={vri_bem_tbl}, threshold={elevation_threshold}m)")
@@ -220,11 +238,33 @@ merge_elevation_duckdb <- function(conn,
   n_cells_inside <- 0L
   part_idx <- 0L
   read_started <- FALSE
+  index_write_started <- FALSE
+  constant1_r <- 57.29578 / 90 * 100
+  rad2deg_r <- 57.29578
+
+  if (!is.null(index_raster_path)) {
+    dir.create(dirname(index_raster_path), recursive = TRUE, showWarnings = FALSE)
+    index_rast_out <- terra::rast(elev_raster, nlyrs = 2L)
+    names(index_rast_out) <- c("poly_id", "terrain_bin")
+    index_block_plan <- terra::writeStart(
+      index_rast_out,
+      filename = index_raster_path,
+      overwrite = TRUE,
+      datatype = "INT4S",
+      gdal = c("COMPRESS=DEFLATE", "ZLEVEL=1", "TILED=YES")
+    )
+    index_write_started <- TRUE
+    block_plan <- index_block_plan
+  }
+
   terra::readStart(elev_raster)
   read_started <- TRUE
   on.exit({
     if (exists("read_started", inherits = FALSE) && isTRUE(read_started)) {
       try(terra::readStop(elev_raster), silent = TRUE)
+    }
+    if (exists("index_write_started", inherits = FALSE) && isTRUE(index_write_started)) {
+      try(terra::writeStop(index_rast_out), silent = TRUE)
     }
   }, add = TRUE)
 
@@ -243,12 +283,54 @@ merge_elevation_duckdb <- function(conn,
 
     keep_idx <- stats::complete.cases(block_vals)
     if (!any(keep_idx)) {
+      if (isTRUE(index_write_started)) {
+        n_blk <- nrow(block_vals)
+        terra::writeValues(
+          index_rast_out,
+          v = cbind(rep(NA_integer_, n_blk), rep(NA_integer_, n_blk)),
+          start = block_plan$row[block_idx],
+          nrows = block_plan$nrows[block_idx]
+        )
+      }
       rm(block_vals, keep_idx)
       next
     }
 
     block_df <- block_vals[keep_idx, , drop = FALSE]
     block_df$row_id <- as.integer(block_df$row_id)
+
+    if (need_terrain_bin) {
+      elev_v <- block_df[[elev_col]]
+      slope_pct <- block_df[["slope"]] * constant1_r
+      asp_deg <- ((block_df[["aspect"]] * rad2deg_r) + 360) %% 360
+      above_bit <- as.integer(elev_v > elevation_threshold)
+      is_warm <- as.integer(asp_deg >= 135 & asp_deg <= 284)
+      slope_asp_cls <- integer(nrow(block_df))
+      slope_asp_cls[slope_pct >= 10 & slope_pct < 25] <- 1L
+      s25_35 <- slope_pct >= 25 & slope_pct < 35
+      slope_asp_cls[s25_35] <- 2L + is_warm[s25_35]
+      s35_100 <- slope_pct >= 35 & slope_pct <= 100
+      slope_asp_cls[s35_100] <- 4L + is_warm[s35_100]
+      s_gt100 <- slope_pct > 100
+      slope_asp_cls[s_gt100] <- 6L + is_warm[s_gt100]
+      block_df$terrain_bin <- slope_asp_cls * 2L + above_bit
+
+      if (isTRUE(index_write_started)) {
+        n_blk <- nrow(block_vals)
+        poly_col <- rep(NA_integer_, n_blk)
+        tbin_col <- rep(NA_integer_, n_blk)
+        poly_col[keep_idx] <- block_df$row_id
+        tbin_col[keep_idx] <- block_df$terrain_bin
+        terra::writeValues(
+          index_rast_out,
+          v = cbind(poly_col, tbin_col),
+          start = block_plan$row[block_idx],
+          nrows = block_plan$nrows[block_idx]
+        )
+        rm(poly_col, tbin_col)
+      }
+    }
+
     part_idx <- part_idx + 1L
     arrow::write_parquet(
       tibble::as_tibble(block_df),
@@ -267,6 +349,11 @@ merge_elevation_duckdb <- function(conn,
 
   terra::readStop(elev_raster)
   read_started <- FALSE
+  if (isTRUE(index_write_started)) {
+    terra::writeStop(index_rast_out)
+    index_write_started <- FALSE
+    logger::log_info("merge_elevation_duckdb: index raster written -> {index_raster_path}")
+  }
   parquet_secs <- round(proc.time()[["elapsed"]] - t0, 1)
   logger::log_info(sprintf(
     "merge_elevation_duckdb: parquet dataset written (%d cells inside polygons, %.1fs)",
@@ -298,7 +385,7 @@ merge_elevation_duckdb <- function(conn,
     WITH stats AS (
       SELECT
         CAST(row_id AS INTEGER)                                           AS row_id,
-        AVG(%s)                                                           AS ELEV,
+        AVG(\"%s\")                                                       AS ELEV,
         AVG(slope) * %.10f                                                AS MEAN_SLOPE,
         AVG(TRI)                                                          AS MEAN_TRI,
         CASE
@@ -322,6 +409,7 @@ merge_elevation_duckdb <- function(conn,
     mapstats AS (
       SELECT
         src_row_id,
+        CAST(m.raster_row_id AS INTEGER) AS poly_id,
         s.ELEV,
         s.MEAN_SLOPE,
         s.MEAN_TRI,
@@ -332,6 +420,7 @@ merge_elevation_duckdb <- function(conn,
     joined AS (
       SELECT
         v.*,
+        m.poly_id,
         m.ELEV,
         m.MEAN_SLOPE,
         m.MEAN_TRI,
@@ -340,7 +429,8 @@ merge_elevation_duckdb <- function(conn,
       LEFT JOIN mapstats m ON v.rowid = m.src_row_id
     )
     SELECT
-      * EXCLUDE (ELEV, MEAN_SLOPE, MEAN_TRI, MEAN_ASP),
+      * EXCLUDE (poly_id, ELEV, MEAN_SLOPE, MEAN_TRI, MEAN_ASP),
+      poly_id,
       ELEV,
       MEAN_SLOPE,
       MEAN_TRI,
@@ -405,6 +495,31 @@ merge_elevation_duckdb <- function(conn,
   )
 
   DBI::dbExecute(conn, sql_result)
+  if (is.null(terrain_counts_tbl)) {
+    # Keep schema identical when terrain_counts_tbl is not requested
+    try(DBI::dbExecute(conn, sprintf("ALTER TABLE %s DROP COLUMN IF EXISTS poly_id;", result_tbl)), silent = TRUE)
+  } else {
+    cell_area_m2 <- prod(terra::res(elev_raster))
+    sql_counts <- sprintf(
+      "CREATE OR REPLACE TABLE %s AS
+       SELECT
+         CAST(row_id AS INTEGER)      AS poly_id,
+         CAST(terrain_bin AS INTEGER) AS terrain_bin,
+         CAST(COUNT(*) AS BIGINT)     AS n_pixels,
+         CAST(%.6f AS DOUBLE)         AS cell_area_m2
+       FROM read_parquet('%s/*.parquet')
+       GROUP BY CAST(row_id AS INTEGER), CAST(terrain_bin AS INTEGER);",
+      terrain_counts_tbl,
+      cell_area_m2,
+      gsub("\\\\", "/", terrain_dataset_dir)
+    )
+    DBI::dbExecute(conn, sql_counts)
+    n_groups <- DBI::dbGetQuery(conn, sprintf("SELECT COUNT(*) AS n FROM %s;", terrain_counts_tbl))$n
+    logger::log_info(sprintf(
+      "merge_elevation_duckdb: terrain counts table %s created (%d poly x terrain groups)",
+      terrain_counts_tbl, n_groups
+    ))
+  }
   hash_secs <- round(proc.time()[["elapsed"]] - t0, 1)
   logger::log_info(sprintf("merge_elevation_duckdb: hash-join aggregation done (%.1fs)", hash_secs))
 

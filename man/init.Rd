@@ -10,6 +10,7 @@
 \alias{init_glaciers}
 \alias{init_ccb}
 \alias{init_burn}
+\alias{init_pem}
 \alias{init_fire}
 \alias{init_tsa}
 \alias{init_conn}
@@ -78,6 +79,14 @@ init_burn(
   ask = interactive(),
   dsn = NULL,
   layer = "WHSE_FOREST_VEGETATION_VEG_BURN_SEVERITY_SP",
+  geom = "geom"
+)
+
+init_pem(
+  conn = init_conn(),
+  ask = interactive(),
+  dsn = NULL,
+  layer = sf::st_layers(dsn)$name[1],
   geom = "geom"
 )
 

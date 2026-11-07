@@ -16,17 +16,42 @@
 #'
 #' @import data.table
 #' @export
-create_unique_ecosystem_dt <- function(conn, vri_bem, current_unique_ecosystem_csv = NULL) {
+create_unique_ecosystem_dt <- function(conn, vri_bem, current_unique_ecosystem_csv = NULL, n_deciles = NULL) {
 
+  cols <- DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", vri_bem))$name
+  if (is.null(n_deciles)) {
+    n_deciles <- if (all(c("BEUMC_S2", "SDEC_2") %in% cols)) 3L else 1L
+  }
+  n_deciles <- as.integer(n_deciles)
 
-  unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
-    paste0("
-      SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, SITE_M3A, count(*) AS FREQ
-      FROM (
-        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC, SITE_M3A
-        FROM ", vri_bem, " 
-      ) AS sq
-      GROUP BY 1, 2, 3, 4, 5, 6;")) |> setDT()
+  if (n_deciles == 1L) {
+    unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
+      paste0("
+        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, SITE_M3A, count(*) AS FREQ
+        FROM (
+          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC, SITE_M3A
+          FROM ", vri_bem, " 
+        ) AS sq
+        GROUP BY 1, 2, 3, 4, 5, 6;")) |> setDT()
+  } else {
+    unique_ecosystem_dt <- DBI::dbGetQuery(conn, 
+      paste0("
+        SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_MC, count(*) AS FREQ
+        FROM (
+          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S1 AS BEU_MC
+          FROM ", vri_bem, " 
+          WHERE SDEC_1 > 0
+          UNION ALL
+          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S2 AS BEU_MC 
+          FROM ", vri_bem, " 
+          WHERE SDEC_2 > 0
+          UNION ALL
+          SELECT BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC_S3 AS BEU_MC 
+          FROM ", vri_bem, " 
+          WHERE SDEC_3 > 0
+        ) AS sq
+        GROUP BY 1, 2, 3, 4, 5;")) |> setDT()
+  }
 
   if (!is.null(current_unique_ecosystem_csv)) {
     current_unique_ecosysteme_dt <- fread(current_unique_ecosystem_csv)

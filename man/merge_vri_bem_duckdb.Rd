@@ -4,12 +4,16 @@
 \alias{merge_vri_bem_duckdb}
 \title{Create VRIBEM view}
 \usage{
-merge_vri_bem_duckdb(conn, validate_intersect = FALSE)
+merge_vri_bem_duckdb(conn, validate_intersect = FALSE, vri_tbl = NULL)
 }
 \arguments{
 \item{conn}{A duckdb connection.}
 
 \item{validate_intersect}{Boolean, display a message for non intersecting VRI and BEM shape.}
+
+\item{vri_tbl}{Optional character name of the VRI table/view to join against
+\code{V_BEM}. When \code{NULL} (default), automatically uses \code{"VRI_AND_PEM"} if
+present on \code{conn}, otherwise \code{"V_VRI"}.}
 }
 \description{
 Create VRIBEM view

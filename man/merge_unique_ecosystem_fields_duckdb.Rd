@@ -4,7 +4,12 @@
 \alias{merge_unique_ecosystem_fields_duckdb}
 \title{Assign values from unique ecosystems table inside DuckDB (in-place)}
 \usage{
-merge_unique_ecosystem_fields_duckdb(conn, vri_bem_tbl, unique_ecosystem_dt)
+merge_unique_ecosystem_fields_duckdb(
+  conn,
+  vri_bem_tbl,
+  unique_ecosystem_dt,
+  n_deciles = NULL
+)
 }
 \arguments{
 \item{conn}{A DuckDB connection.}
@@ -14,6 +19,9 @@ merge_unique_ecosystem_fields_duckdb(conn, vri_bem_tbl, unique_ecosystem_dt)
 \item{unique_ecosystem_dt}{data.frame or data.table containing the unique
 ecosystem lookup data (same structure as used by
 \code{merge_unique_ecosystem_fields()}).}
+
+\item{n_deciles}{Optional integer (\code{1} or \code{3}). When \code{NULL} (default),
+automatically uses \code{3} if \code{BEUMC_S2} exists in \code{vri_bem_tbl}, otherwise \code{1}.}
 }
 \value{
 Invisibly returns \code{vri_bem_tbl}.

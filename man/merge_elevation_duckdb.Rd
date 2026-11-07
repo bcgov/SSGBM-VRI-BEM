@@ -10,7 +10,9 @@ merge_elevation_duckdb(
   elev_raster,
   elevation_threshold = 1500,
   terrain_raster = NULL,
-  result_tbl = vri_bem_tbl
+  result_tbl = vri_bem_tbl,
+  terrain_counts_tbl = NULL,
+  index_raster_path = NULL
 )
 }
 \arguments{
@@ -33,6 +35,17 @@ derived from \code{elev_raster} via \code{\link[terra:terrain]{terra::terrain()}
 \item{result_tbl}{Character. Name given to the (temp) table written to
 \code{conn} that will hold the final result including the new columns.
 Defaults to \code{vri_bem_tbl}.}
+
+\item{terrain_counts_tbl}{Optional character. When non-\code{NULL}, a DuckDB table
+with this name is created during the single DEM pass containing
+\verb{(poly_id, terrain_bin, n_pixels, cell_area_m2)} for exact raster-resolution
+RRM and BEU rule evaluation without a 60-band raster stack. Also adds a
+persistent integer \code{poly_id} column (\verb{1..N}) to \code{result_tbl}.}
+
+\item{index_raster_path}{Optional character path to a \code{.tif} file. When
+non-\code{NULL}, a 2-band compressed GeoTIFF (\code{poly_id} as \code{INT4S},
+\code{terrain_bin} as \code{INT4S}) is written block-by-block during the same DEM
+pass so that final 25m RRM rating/RSI rasters can be materialized in seconds.}
 }
 \value{
 The name of the result table (\code{result_tbl}) invisibly.  The caller

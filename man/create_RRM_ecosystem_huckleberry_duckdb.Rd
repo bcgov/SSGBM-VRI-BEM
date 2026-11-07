@@ -4,7 +4,7 @@
 \alias{create_RRM_ecosystem_huckleberry_duckdb}
 \title{Create RRM ecosystem summary for huckleberry inside DuckDB}
 \usage{
-create_RRM_ecosystem_huckleberry_duckdb(conn, vri_bem_tbl)
+create_RRM_ecosystem_huckleberry_duckdb(conn, vri_bem_tbl, n_deciles = NULL)
 }
 \arguments{
 \item{conn}{A DuckDB connection with the spatial extension loaded.}
@@ -17,6 +17,8 @@ create_RRM_ecosystem_huckleberry_duckdb(conn, vri_bem_tbl)
 grouping columns (\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON},
 \code{BGC_VRT}, \code{BGC_PHASE}, \code{SLOPE_MOD}, \code{SITE_M3A},
 \code{SNOW_CODE}, \code{ABOVE_ELEV_THOLD}).}
+
+\item{n_deciles}{Optional integer (\code{1} or \code{3}). Auto-detected when \code{NULL}.}
 }
 \value{
 A \code{data.frame} with columns \code{ECO_SEC}, \code{BGC_ZONE},
