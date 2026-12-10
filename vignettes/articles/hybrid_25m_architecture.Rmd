@@ -1,0 +1,161 @@
+---
+title: "Hybrid DuckDB + 25m Raster-RRM Architecture (2026)"
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+# Overview
+
+The 2026 `ssgbm` pipeline combines **out-of-core DuckDB spatial SQL** for vector overlays with a **single-pass 25m terrain-bin architecture** for both terrain-dependent ecosystem rules and Resource Ratings Model (RRM) wildlife habitat ratings.
+
+The goal is to get exact 25m topographic fidelity in the output habitat ratings (for Moose and Grizzly Bear) while running comfortably on standard workstations with bounded memory and disk I/O — without rasterizing 60+ VRI-BEM polygon attributes into giant multi-band raster stacks.
+
+# Why the Hybrid Architecture Works
+
+All 60+ forest inventory and BEM/PEM attributes are constant within a given VRI-BEM polygon. The only inputs that vary across 25m pixels inside a polygon are discrete classes derived from the DEM and proximity to rivers:
+
+- `ELEV_BAND` (`"0-1200"`, `"1201-1500"`, `"1501+"`) and `ABOVE_ELEV_THOLD` (`"Y"`, `"N"`)
+- `SLOPE_CAT` (`"Flat"`, `"VL"`, `"L"`, `"M"`, `"H-VH"`) and `SLOPE_MOD` (`NULL`, `"j"`, `"k"`, `"w"`, `"q"`, `"z"`)
+- `ASPECT_CAT` (`"Flat"`, `"North"`, `"East"`, `"South"`, `"West"`)
+- `IN_RIVER_BUFFER` (`TRUE` / `FALSE`, pixels within `river_buffer_m` of `V_RIVERS`)
+
+Every 25m pixel inside the same polygon that shares the same discrete combination of those terrain/river classes (`terrain_bin`) produces the exact same BEU rule outcome and the exact same RRM rating.
+
+```text
+  BC Data Catalog + Local BEM / PEM / FDL
+                     │
+                     ▼
+     [1] DuckDB Spatial Vector Pipeline
+         VRI × PEM (opt) × BEM, large polygons,
+         small lakes, FDL/CCB, fire perimeters
+                     │
+                     ▼
+     [2] Single-Pass 25m DEM + River Buffer Scan  (merge_elevation_duckdb)
+         ├──► 2-band GeoTIFF index raster: (poly_id, terrain_bin)
+         ├──► POLY_TERRAIN_COUNTS table: (poly_id, terrain_bin, n_pixels)
+         └──► Polygon-level terrain summaries on VRIBEM
+                     │
+                     ▼
+     [3] Vector Ecosystem Rules + Forest Age + LUT
+         vribem_corrections_view, wetlands, forested BEU rules,
+         optional PEM override, age class, Unique Ecosystem LUT
+                     │
+                     ▼
+     [4] Expand to 25m (poly_id × terrain_bin) Cell-Groups
+         expand_vribem_to_terrain_cells_duckdb
+         apply_cell_group_terrain_rules_duckdb  (25m cliffs + flat river-buffered floodplains)
+         vribem_beu_rules_update + LUT + dominant crown at 25m
+                     │
+                     ▼
+     [5] 2026 RRM Ratings (Moose & Grizzly Bear)
+         create_RRM_ecosystem_*_duckdb  ──►  calc_rrm_species_ratings (Excel templates)
+                     │
+                     ▼
+     [6] Outputs
+         ├──► merge_rrm_on_cells_duckdb  ──►  write_rrm_rasters  ──►  25m *_6C / *_RSI GeoTIFFs
+         └──► Pixel-weighted polygon aggregation on VRIBEM       ──►  SkWERM_hybrid_25m_polygons.gpkg
+```
+
+# Exact 2026 Terrain Classifications & `terrain_bin` Encoding
+
+During `merge_elevation_duckdb()`, slope (in percent, `tan(radians) * 100`) and aspect (in degrees, `0..360`) are computed from the 25m DEM and combined with the rasterized river buffer mask into a single lossless integer `terrain_bin` in `[0, 371]`:
+
+## Elevation (`ELEV_BAND` & `ABOVE_ELEV_THOLD`)
+
+| `ELEV` (m) | `ELEV_BAND` |
+|---|---|
+| `<= 1200` | `"0-1200"` |
+| `<= 1500` | `"1201-1500"` |
+| `> 1500` | `"1501+"` |
+
+`ABOVE_ELEV_THOLD` (`"Y"` when `ELEV >= elevation_threshold`, default `1500` m) is also encoded alongside `ELEV_BAND` so custom thresholds remain lossless in `elev_cls` (`0..5`).
+
+## Slope (`SLOPE_CAT` & `SLOPE_MOD`)
+
+| `MEAN_SLOPE` (%) | `SLOPE_CAT` | `SLOPE_MOD` (cool / warm aspect) |
+|---|---|---|
+| `< 10` | `"Flat"` | `NULL` |
+| `10` to `< 25` | `"VL"` | `NULL` |
+| `25` to `< 35` | `"VL"` | `"j"` (cool) / `"w"` (warm) |
+| `35` to `<= 40` | `"VL"` | `"k"` (cool) / `"q"` (warm) |
+| `> 40` to `<= 60` | `"L"` | `"k"` (cool) / `"q"` (warm) |
+| `> 60` to `<= 100` | `"M"` | `"k"` (cool) / `"q"` (warm) |
+| `> 100` | `"H-VH"` | `"z"` |
+
+## Aspect (`ASPECT_CAT` & Warm/Cool)
+
+When `MEAN_SLOPE < 10%`, `ASPECT_CAT` is `"Flat"`. Otherwise:
+
+| `MEAN_ASP` (degrees) | `ASPECT_CAT` | Thermal class (for `SLOPE_MOD`) |
+|---|---|---|
+| `> 315` or `< 45` | `"North"` | Cool (`j` / `k`) |
+| `45` to `< 135` | `"East"` | Cool (`j` / `k`) |
+| `135` to `< 225` | `"South"` | Warm (`w` / `q`) |
+| `225` to `<= 284` | `"West"` | Warm (`w` / `q`) |
+| `> 284` to `<= 315` | `"West"` | Cool (`j` / `k`) |
+
+## Lossless Bit-Packing (`0..371`)
+
+Using the refined slope (`0..6`) and aspect (`0..4`) partitions yields 31 slope-aspect states (`sa_cls` in `0..30`, where `0` is flat `< 10%`), 6 elevation states (`elev_cls` in `0..5`), and 2 river-buffer states (`river_bit` in `{0, 1}`):
+
+```text
+terrain_bin = (sa_cls * 6 + elev_cls) * 2 + river_bit   # 0 .. 371 (fits in INT2U)
+```
+
+Every 2026 field (`ELEV_BAND`, `ASPECT_CAT`, `SLOPE_CAT`), every legacy/upstream terrain field (`SLOPE_MOD`, `ABOVE_ELEV_THOLD`, flat `< 10%` flag), and the per-pixel river buffer flag decode deterministically from `terrain_bin` inside DuckDB without ever re-reading the DEM.
+
+# Configurable 25m River Buffer (`river_buffer_m`)
+
+In the legacy vector workflow, any polygon touching a river had `SITE_M3A = 'a'` and riparian floodplain BEU rules applied to the entire polygon — even if the polygon extended kilometres upslope.
+
+In `merge_elevation_duckdb()`:
+
+- `rivers_tbl = "V_RIVERS"` and `river_buffer_m = 100` (default `100` m = 4 x 25m pixels) buffers valid river geometries in DuckDB (`ST_Buffer(ST_MakeValid(Shape), river_buffer_m)`) and rasterizes the buffer onto the exact 25m DEM grid.
+- Setting `skip_river_adjacency = TRUE` in `vribem_corrections_view()` and `skip_riparian = TRUE` in `vri_bem_wetlands_corrections_view()` defers river-based updates to the 25m cell-group stage.
+- When polygons expand to `(poly_id x terrain_bin)` cell-groups, only pixels inside the river buffer receive `SITE_M3A = 'a'`, and `apply_cell_group_terrain_rules_duckdb()` reclassifies flat (`< 10%` slope) buffered pixels to the appropriate floodplain BEU (`CR`, `PR`, `ER`, `RR`, `SR`, or `WR` by `BGC_ZONE`).
+- To revert to legacy whole-polygon river touch behavior, set `river_buffer_m = NULL` (and `skip_river_adjacency = FALSE` in `vribem_corrections_view()`).
+
+# 2026 RRM Lookup Schema
+
+Consistent with `June_2026_updates`:
+
+- **Moose keys:** `ECO_SEC`, `BGC_ZONE`, `BGC_SUBZON`, `BGC_VRT`, `BGC_PHASE`, `BEUMC`, `SITE_M3A`, `SNOW_CODE`, `ELEV_BAND`, `SLOPE_CAT`, `ASPECT_CAT`, `Crown_all`, `STRCT`, `STAND`, `FORESTED`.
+- **Grizzly Bear keys:** `ECO_SEC`, `BGC_ZONE`, `BGC_SUBZON`, `BGC_VRT`, `BGC_PHASE`, `BEUMC`, `SITE_M3A`, `SNOW_CODE`, `ELEV_BAND`, `SLOPE_CAT`, `ASPECT_CAT`, `Crown_all`, `STRCT`, `STAND`, `FORESTED` (`Salmon` removed).
+- **High-elevation suitability override:** Capability/suitability NA handling uses `ELEV_BAND == "1501+"` instead of `ABOVE_ELEV_THOLD == "N"`.
+- **Seasonal template evaluation:** `calc_rrm_species_ratings(export_dt, rsi_source, templates, animal)` handles RSI workbook matching, seasonal column extraction, and safe `rrm_calc_ratings()` evaluation across all active templates (pass `NULL` for any season you want to skip).
+
+# Optional PEM Mode (`use_pem = TRUE`)
+
+When `use_pem = TRUE` (with `pem_dsn` loaded via `init_db()`):
+
+1. `merge_vri_pem_duckdb(conn)` overlays PEM onto VRI before the BEM intersection.
+2. `apply_pem_beu_duckdb()` sets `BEUMC_S1` from PEM for forested/predicted units (`SDEC_1 = 10`, clearing deciles 2 and 3) while retaining BEM attributes as fallback for non-forested units.
+3. The same 25m cell-group expansion, RRM rating, and raster export pipeline runs seamlessly on the resulting single-decile PEM / fallback-BEM polygons.
+
+# Running the Pipeline
+
+See **[scripts/SkWERM_hybrid_25m_run_example.R](https://github.com/Boostao/SSGBM-VRI-BEM/blob/hybrid-rrm-2026/scripts/SkWERM_hybrid_25m_run_example.R)** for a clean, linear end-to-end script.
+
+## Required vs Optional Inputs
+
+| Input | Required? | Source |
+|---|---|---|
+| `bem_dsn` (Skeena BEM `.gdb`) | Required once for `init_db()` | Local file |
+| `dem_path` (25m DEM `.tif`) | Required | Local file |
+| `rules_xl` (Forested BEU rules `.xlsx`) | Required for forested BEU rules | Local file |
+| `rsi_source_moose` + `moose_templates` | Required for Moose RRM | Local 2026 Excel workbooks |
+| `rsi_source_bear` + `bear_templates` | Required for Bear RRM | Local 2026 Excel workbooks |
+| `fdl_dsn` / `fdl_layer` | Optional (`NULL` mocks from `V_CCB`) | Local `.gpkg`/`.gdb`/`.shp` |
+| `pem_dsn` (`use_pem = TRUE`) | Optional | Local `.gpkg` |
+| VRI, Wetlands, Rivers, Lakes, Glaciers, CCB, Fire, TSA, Skeena | Automatic | Downloaded into DuckDB by `init_db()` |
+
+## Output Products
+
+- **`hybrid_25m_outputs/RRM_ecosystem_2026.csv`**: Unique 2026 ecosystem combinations with total hectares across the AOI.
+- **`hybrid_25m_outputs/rasters_moose/*.tif`** & **`rasters_bear/*.tif`**: Compressed 25m GeoTIFF rasters for every `*_SU_WA`, `*_SU_HV`, `*_CAP_WA`, and `*_CAP_HV` column (`INT1U` for 6-class ratings, `FLT4S` for RSI values).
+- **`hybrid_25m_outputs/SkWERM_hybrid_25m_polygons.gpkg`**: Vector `VRIBEM` polygons in EPSG:3005 with pixel-weighted RRM ratings attached.
