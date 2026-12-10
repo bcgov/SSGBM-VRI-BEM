@@ -25,10 +25,10 @@ For each of the following combination compute the sum of the area
 \item BGC_VRT
 \item BGC_PHASE
 \item BEUMC  (BEUMC_S1, BEUMC_S2, BEUMC_S3)
-\item SLOPE_MOD
+\item SLOPE_CAT
 \item SITE_M3A
 \item SNOW_CODE
-\item ABOVE_ELEV_THOLD
+\item ELEV_BAND
 \item CROWN_ALL (CROWN_ALL_1, CROWN_ALL_2, CROWN_ALL_3) #formerly CROWN_MOOSE
 \item STRCT (STRCT_S1, STRCT_S2, STRCT_S3)
 \item STAND (STAND_A1, STAND_A2, STAND_A3)

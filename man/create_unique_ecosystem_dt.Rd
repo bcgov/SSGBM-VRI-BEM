@@ -4,12 +4,22 @@
 \alias{create_unique_ecosystem_dt}
 \title{Create summary data of unique ecosystem}
 \usage{
-create_unique_ecosystem_dt(vri_bem, current_unique_ecosystem_csv = NULL)
+create_unique_ecosystem_dt(
+  vri_bem,
+  current_unique_ecosystem_csv = NULL,
+  conn = NULL,
+  n_deciles = NULL
+)
 }
 \arguments{
-\item{vri_bem}{sf object that represent BEM (broad ecosystem mapping) features}
+\item{vri_bem}{Either an \code{sf}/\code{data.frame}/\code{data.table} object representing BEM
+features (legacy workflow), or a character table/view name in \code{conn} (DuckDB workflow).}
 
 \item{current_unique_ecosystem_csv}{string, file path of current unique ecosystem csv. Defaults to NULL}
+
+\item{conn}{Optional DuckDB \code{DBIConnection} when \code{vri_bem} is a DuckDB table/view name.}
+
+\item{n_deciles}{Optional integer (\code{1} or \code{3}) for the DuckDB workflow; auto-detected when \code{NULL}.}
 }
 \value{
 data.table that contains the frequency of each unique ecosystem and generates the following empty column to be feed later on:
