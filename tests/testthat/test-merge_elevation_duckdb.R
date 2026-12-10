@@ -472,3 +472,89 @@ test_that("SLOPE_MOD 'k': aspect in 285-359 range (cool wrap-around)", {
   expect_equal(res$SLOPE_MOD, "k")
   DBI::dbDisconnect(conn, shutdown = TRUE)
 })
+
+# ---------------------------------------------------------------------------
+# Tests: 2026 categorical terrain fields (ELEV_BAND, ASPECT_CAT, SLOPE_CAT)
+# ---------------------------------------------------------------------------
+
+test_that("ELEV_BAND classifies <=1200, 1201-1500, and >1500 accurately in DuckDB and sf", {
+  cases <- list(
+    list(elev = 1200, expected = "0-1200"),
+    list(elev = 1350, expected = "1201-1500"),
+    list(elev = 1500, expected = "1201-1500"),
+    list(elev = 1501, expected = "1501+")
+  )
+  for (tc in cases) {
+    conn    <- make_test_conn()
+    rasters <- make_uniform_raster(elev_val = tc$elev, slope_val_deg = 20, aspect_val_deg = 90)
+    make_test_table(conn, beumc_s1 = "AT", bgc_zone = "SBS")
+    res_db <- run_and_fetch(conn, "VRI_BEM_TEST", rasters)
+    res_sf <- ssgbm::merge_elevation_raster_on_sf(
+      elev_raster = rasters$elev,
+      vri_bem = make_test_sf(),
+      terrain_raster = rasters$terrain,
+      elevation_threshold = 1500
+    )
+    expect_equal(res_db$ELEV_BAND, tc$expected)
+    expect_equal(res_sf$ELEV_BAND, tc$expected)
+    DBI::dbDisconnect(conn, shutdown = TRUE)
+  }
+})
+
+test_that("ASPECT_CAT classifies Flat, North, East, South, West accurately in DuckDB and sf", {
+  cases <- list(
+    list(slope_deg = 5,  asp_deg = 180, expected = "Flat"),
+    list(slope_deg = 25, asp_deg = 10,  expected = "North"),
+    list(slope_deg = 25, asp_deg = 330, expected = "North"),
+    list(slope_deg = 25, asp_deg = 90,  expected = "East"),
+    list(slope_deg = 25, asp_deg = 180, expected = "South"),
+    list(slope_deg = 25, asp_deg = 270, expected = "West"),
+    list(slope_deg = 25, asp_deg = 315, expected = "West")
+  )
+  for (tc in cases) {
+    conn    <- make_test_conn()
+    rasters <- make_uniform_raster(elev_val = 1000, slope_val_deg = tc$slope_deg, aspect_val_deg = tc$asp_deg)
+    make_test_table(conn, beumc_s1 = "AT", bgc_zone = "SBS")
+    res_db <- run_and_fetch(conn, "VRI_BEM_TEST", rasters)
+    res_sf <- ssgbm::merge_elevation_raster_on_sf(
+      elev_raster = rasters$elev,
+      vri_bem = make_test_sf(),
+      terrain_raster = rasters$terrain,
+      elevation_threshold = 1500
+    )
+    expect_equal(res_db$ASPECT_CAT, tc$expected)
+    expect_equal(res_sf$ASPECT_CAT, tc$expected)
+    DBI::dbDisconnect(conn, shutdown = TRUE)
+  }
+})
+
+test_that("SLOPE_CAT classifies Flat, VL, L, M, H-VH accurately in DuckDB and sf", {
+  # Note: slope_pct = slope_deg / 90 * 100
+  cases <- list(
+    list(slope_deg = 5,  slope_rad = NULL, expected = "Flat"),  # ~5.6%
+    list(slope_deg = 30, slope_rad = NULL, expected = "VL"),    # ~33.3%
+    list(slope_deg = 45, slope_rad = NULL, expected = "L"),     # 50%
+    list(slope_deg = 72, slope_rad = NULL, expected = "M"),     # 80%
+    list(slope_deg = NULL, slope_rad = 1.8, expected = "H-VH")  # ~114.6%
+  )
+  for (tc in cases) {
+    conn    <- make_test_conn()
+    rasters <- make_uniform_raster(
+      elev_val = 1000,
+      slope_val_deg = if (is.null(tc$slope_deg)) 30 else tc$slope_deg,
+      slope_val_rad = tc$slope_rad,
+      aspect_val_deg = 180
+    )
+    make_test_table(conn, beumc_s1 = "AT", bgc_zone = "SBS")
+    res_db <- run_and_fetch(conn, "VRI_BEM_TEST", rasters)
+    res_sf <- ssgbm::merge_elevation_raster_on_sf(
+      elev_raster = rasters$elev,
+      vri_bem = make_test_sf(),
+      terrain_raster = rasters$terrain,
+      elevation_threshold = 1500
+    )
+    expect_equal(res_db$SLOPE_CAT, tc$expected)
+    expect_equal(res_sf$SLOPE_CAT, tc$expected)
+    DBI::dbDisconnect(conn, shutdown = TRUE)
+  }
+})

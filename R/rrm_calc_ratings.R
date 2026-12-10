@@ -12,6 +12,7 @@
 #' @return A data.table matching RRT sheet with two additional columns for each
 #' formula. Attribute `missing_lines` contains a list of missing lines for each
 #' component sheet.
+#' @export
 rrm_calc_ratings <- function(rrm_input, template, rsi_source, output = c("value/rating", "full")) {
 
   output <- match.arg(output)
@@ -520,8 +521,169 @@ rrm_calc_ratings <- function(rrm_input, template, rsi_source, output = c("value/
 #' @param x Result of `rrm_calc_ratings`.
 #' @return A list of missing lines by sheet or `NULL` if none.
 #' @rdname rrm_calc_ratings
+#' @export
 rrm_missing_lines <- function(x) {
   if (inherits(x, "rrm_calc_ratings")) {
     attr(x, "missing_lines")
   }
+}
+
+
+#' Calculate seasonal RRM ratings for moose or grizzly bear from Excel templates
+#'
+#' Encapsulates the RSI source sheet preparation and seasonal template loop
+#' around [rrm_calc_ratings()], appending `<CODE>_6C` and `<CODE>_RSI` columns
+#' to a copy of `export_dt` (ready for [merge_rrm_on_cells_duckdb()] or
+#' [merge_rrm_on_vri_duckdb()]).
+#'
+#' @param export_dt A `data.frame` or `data.table` produced by
+#'   [create_RRM_ecosystem_moose_duckdb()] or [create_RRM_ecosystem_bear_duckdb()].
+#' @param rsi_source Character path to the species RSI Excel workbook.
+#' @param templates Named list of RRM Excel template paths, e.g.
+#'   `list(MALAN_GFD = "...", MALAN_WFD = "...", MALAN_WST = "...")` for moose
+#'   or `list(MURAR_PEFD = "...", MURAR_PLFD = "...", MURAR_SFD = "...",
+#'   MURAR_FFD = "...", MURAR_HI = "...")` for bear. `NULL` entries are skipped
+#'   so a subset of seasons can be run.
+#' @param animal Character; `"moose"` or `"bear"`.
+#' @return A `data.table` copy of `export_dt` with `<CODE>_6C` and `<CODE>_RSI`
+#'   columns added for each provided template.
+#' @export
+calc_rrm_species_ratings <- function(export_dt,
+                                     rsi_source,
+                                     templates,
+                                     animal = c("moose", "bear")) {
+  animal <- match.arg(animal)
+  stopifnot(is.data.frame(export_dt))
+  if (is.null(rsi_source) || !is.character(rsi_source) || length(rsi_source) != 1L || !file.exists(rsi_source)) {
+    stop(sprintf("`rsi_source` Excel file not found for %s: %s", animal, paste(rsi_source, collapse = "")), call. = FALSE)
+  }
+  if (!is.list(templates) || is.null(names(templates)) || any(!nzchar(names(templates)))) {
+    stop("`templates` must be a named list of Excel template paths (e.g. list(MALAN_GFD = '...')).", call. = FALSE)
+  }
+
+  active_templates <- Filter(function(p) !is.null(p) && is.character(p) && nzchar(p), templates)
+  if (length(active_templates) == 0L) {
+    stop(sprintf("No template paths provided in `templates` for %s.", animal), call. = FALSE)
+  }
+  missing_files <- names(active_templates)[!vapply(active_templates, file.exists, logical(1))]
+  if (length(missing_files) > 0L) {
+    stop(
+      sprintf(
+        "Missing RRM template file(s) for %s: %s",
+        animal,
+        paste(sprintf("%s (%s)", missing_files, unlist(active_templates[missing_files])), collapse = ", ")
+      ),
+      call. = FALSE
+    )
+  }
+
+  base_dt <- data.table::copy(data.table::as.data.table(export_dt))
+
+  # Build unique BGC x BEU key table for joining initial RSI ratings
+  rsi_bgc_beu <- unique(base_dt[, list(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC)])[
+    order(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC)
+  ]
+  data.table::set(rsi_bgc_beu, j = "BGC_VRT",   value = data.table::fifelse(is.na(rsi_bgc_beu$BGC_VRT),   "", as.character(rsi_bgc_beu$BGC_VRT)))
+  data.table::set(rsi_bgc_beu, j = "BGC_PHASE", value = data.table::fifelse(is.na(rsi_bgc_beu$BGC_PHASE), "", as.character(rsi_bgc_beu$BGC_PHASE)))
+  data.table::setkey(rsi_bgc_beu, BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC)
+
+  rating_sheet <- grep("rating", readxl::excel_sheets(rsi_source), value = TRUE, ignore.case = TRUE)[1L]
+  if (is.na(rating_sheet)) {
+    stop(sprintf("No sheet matching 'rating' found in %s.", rsi_source), call. = FALSE)
+  }
+  rsi_rating <- data.table::as.data.table(readxl::read_xlsx(rsi_source, rating_sheet))
+  data.table::set(rsi_rating, j = "BGC_VRT",   value = data.table::fifelse(is.na(rsi_rating$BGC_VRT),   "", as.character(rsi_rating$BGC_VRT)))
+  data.table::set(rsi_rating, j = "BGC_PHASE", value = data.table::fifelse(is.na(rsi_rating$BGC_PHASE), "", as.character(rsi_rating$BGC_PHASE)))
+  data.table::setkey(rsi_rating, BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEU_Mapcode)
+
+  no_match <- rsi_bgc_beu[!rsi_rating][, data.table::key(rsi_bgc_beu), with = FALSE]
+  if (nrow(no_match) > 0L) {
+    logger::log_warn("{animal}: {nrow(no_match)} BGC/BEU combinations have no matching RSI rating in '{basename(rsi_source)}'.")
+  }
+
+  if (animal == "moose") {
+    rsi_cols <- grep("_RSI$", names(rsi_rating), value = TRUE)
+    opt_cols <- grep("_Optimal Structural Stage$", names(rsi_rating), value = TRUE)
+    init_list <- mapply(
+      function(x, y) {
+        res <- rsi_rating[rsi_bgc_beu]
+        res[, list(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC = BEU_Mapcode, Iav_strct_d = res[[y]], RSI = res[[x]])]
+      },
+      rsi_cols, opt_cols,
+      SIMPLIFY = FALSE
+    )
+    names(init_list) <- rsi_cols |>
+      tolower() |> gsub("_rsi", "", x = _) |> trimws() |> gsub("\\s+", "_", x = _) |>
+      paste("moose", ... = _, sep = "_")
+
+    season_map <- c(
+      MALAN_GFD = "moose_growing_season_forage",
+      MALAN_WFD = "moose_winter_forage",
+      MALAN_WST = "moose_winter_shelter"
+    )
+  } else {
+    rsi_cols <- grep("^Grizzly_RSI", names(rsi_rating), value = TRUE)
+    sts_cols <- grep("^Grizzly_IAV_Structural", names(rsi_rating), value = TRUE)
+    mod_cols <- grep("^Grizzly_IAV_Site Modifier", names(rsi_rating), value = TRUE)
+    if (length(mod_cols) == length(rsi_cols)) {
+      init_list <- mapply(
+        function(x, y, z) {
+          res <- rsi_rating[rsi_bgc_beu]
+          res[, list(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC = BEU_Mapcode,
+                     Iav_strct_d = res[[y]], Iav_slope_mod = res[[z]], RSI = res[[x]])]
+        },
+        rsi_cols, sts_cols, mod_cols,
+        SIMPLIFY = FALSE
+      )
+    } else {
+      init_list <- mapply(
+        function(x, y) {
+          res <- rsi_rating[rsi_bgc_beu]
+          res[, list(BGC_ZONE, BGC_SUBZON, BGC_VRT, BGC_PHASE, BEUMC = BEU_Mapcode,
+                     Iav_strct_d = res[[y]], RSI = res[[x]])]
+        },
+        rsi_cols, sts_cols,
+        SIMPLIFY = FALSE
+      )
+    }
+    names(init_list) <- rsi_cols |>
+      tolower() |> gsub("^grizzly_rsi_", "", x = _) |> trimws() |> gsub("\\s+", "_", x = _) |>
+      paste("grizzly", ... = _, sep = "_")
+
+    season_map <- c(
+      MURAR_PEFD = "grizzly_early_spring_forage",
+      MURAR_PLFD = "grizzly_late_spring_forage",
+      MURAR_SFD  = "grizzly_summer_forage",
+      MURAR_FFD  = "grizzly_fall_forage",
+      MURAR_HI   = "grizzly_hibernation"
+    )
+  }
+
+  rated_dt <- data.table::copy(base_dt)
+  for (code in names(active_templates)) {
+    init_key <- season_map[[code]]
+    if (is.null(init_key) || !init_key %in% names(init_list)) {
+      stop(
+        sprintf(
+          "Unknown template key '%s' for %s (expected one of: %s).",
+          code, animal, paste(names(season_map), collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+    # Pass a copy so rrm_calc_ratings() in-place column renames do not affect subsequent seasons
+    calc_res <- rrm_calc_ratings(
+      rrm_input  = data.table::copy(base_dt),
+      template   = active_templates[[code]],
+      rsi_source = init_list[[init_key]]
+    )
+    miss <- rrm_missing_lines(calc_res)
+    if (!is.null(miss)) {
+      logger::log_warn("{animal} {code}: missing lookup lines detected in RRM template.")
+    }
+    data.table::set(rated_dt, j = paste0(code, "_6C"),  value = calc_res[[1L]]$RATING)
+    data.table::set(rated_dt, j = paste0(code, "_RSI"), value = calc_res[[1L]]$VALUE)
+  }
+
+  rated_dt
 }

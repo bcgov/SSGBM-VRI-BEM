@@ -31,10 +31,11 @@ normalize_rrm_fixture_names <- function(rrm_df, animal) {
     name_map <- c(
       name_map,
       BEUMC = "Beumc",
-      SLOPE_MOD = "Slope_mod",
+      SLOPE_CAT = "Slope_cat",
+      ASPECT_CAT = "Aspect_cat",
       SITE_M3A = "Site_m3a",
       SNOW_CODE = "Snow_code",
-      ABOVE_ELEV_THOLD = "Above_Elev_Thold",
+      ELEV_BAND = "Elev_band",
       CROWN_ALL = "Crown_all",
       STRCT = "Strct_d",
       STAND = "Stand_d"
@@ -94,13 +95,15 @@ base_vri_row <- function(...) {
     STS_CLIMAX_3 = NA_character_,
     VRI_AGE_CL_STS = 50,
     ABOVE_ELEV_THOLD = "N",
+    ELEV_BAND = "0-1200",
     SLOPE_MOD = "k",
+    SLOPE_CAT = "L",
+    ASPECT_CAT = "North",
     SITE_M3A = "a",
     SNOW_CODE = "1",
     CROWN_ALL_1 = "M",
     CROWN_ALL_2 = "H",
     CROWN_ALL_3 = NA_character_,
-    Salmon = "Y",
     HUCK_ASP = "N",
     HUCK_ELEV_Thold = "Y",
     stringsAsFactors = FALSE
@@ -122,10 +125,11 @@ moose_rrm_fixture <- function() {
     BGC_VRT = c(NA_character_, NA_character_, NA_character_),
     BGC_PHASE = c(NA_character_, NA_character_, NA_character_),
     BEUMC = c("MC1", "MC2", "MC3"),
-    SLOPE_MOD = c("k", "k", "j"),
+    SLOPE_CAT = c("L", "L", "VL"),
+    ASPECT_CAT = c("North", "North", "East"),
     SITE_M3A = c("a", "a", "b"),
     SNOW_CODE = c("1", "1", "2"),
-    ABOVE_ELEV_THOLD = c("N", "N", "N"),
+    ELEV_BAND = c("0-1200", "0-1200", "1201-1500"),
     CROWN_ALL = c("M", "H", "L"),
     STRCT = c("4", "5", NA_character_),
     STAND = c("C", "B", NA_character_),
@@ -147,11 +151,11 @@ bear_rrm_fixture <- function() {
     BGC_VRT = c(NA_character_, NA_character_),
     BGC_PHASE = c(NA_character_, NA_character_),
     BEUMC = c("BR1", "BR1"),
-    SLOPE_MOD = c("w", "w"),
+    SLOPE_CAT = c("L", "M"),
+    ASPECT_CAT = c("South", "North"),
     SITE_M3A = c("c", "c"),
-    Salmon = c("Y", "N"),
     SNOW_CODE = c("3", "3"),
-    ABOVE_ELEV_THOLD = c("Y", "Y"),
+    ELEV_BAND = c("1501+", "1501+"),
     CROWN_ALL = c("M", "M"),
     STRCT = c("4", "4"),
     STAND = c("C", "C"),
@@ -239,7 +243,10 @@ test_that("merge_rrm_on_vri_duckdb matches merge_rrm_on_vri for moose fixtures",
       STS_CLIMAX_2 = NA_character_,
       VRI_AGE_CL_STS = 30,
       ABOVE_ELEV_THOLD = "N",
+      ELEV_BAND = "1201-1500",
       SLOPE_MOD = "j",
+      SLOPE_CAT = "VL",
+      ASPECT_CAT = "East",
       SITE_M3A = "b",
       SNOW_CODE = "2",
       CROWN_ALL_1 = "L",
@@ -252,7 +259,7 @@ test_that("merge_rrm_on_vri_duckdb matches merge_rrm_on_vri for moose fixtures",
 })
 
 
-test_that("merge_rrm_on_vri_duckdb matches merge_rrm_on_vri for bear salmon joins", {
+test_that("merge_rrm_on_vri_duckdb matches merge_rrm_on_vri for bear 2026 terrain joins", {
   vri_df <- base_vri_row(
     id = 10L,
     ECO_SEC = "E3",
@@ -276,11 +283,13 @@ test_that("merge_rrm_on_vri_duckdb matches merge_rrm_on_vri for bear salmon join
     STS_CLIMAX_3 = NA_character_,
     VRI_AGE_CL_STS = 40,
     ABOVE_ELEV_THOLD = "Y",
+    ELEV_BAND = "1501+",
     SLOPE_MOD = "w",
+    SLOPE_CAT = "L",
+    ASPECT_CAT = "South",
     SITE_M3A = "c",
     SNOW_CODE = "3",
-    CROWN_ALL_1 = "M",
-    Salmon = "Y"
+    CROWN_ALL_1 = "M"
   )
 
   res <- compare_merge_outputs(vri_df, bear_rrm_fixture(), animal = "bear")

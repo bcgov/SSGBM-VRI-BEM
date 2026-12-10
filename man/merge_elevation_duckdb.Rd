@@ -12,7 +12,9 @@ merge_elevation_duckdb(
   terrain_raster = NULL,
   result_tbl = vri_bem_tbl,
   terrain_counts_tbl = NULL,
-  index_raster_path = NULL
+  index_raster_path = NULL,
+  rivers_tbl = NULL,
+  river_buffer_m = 100
 )
 }
 \arguments{
@@ -46,6 +48,18 @@ persistent integer \code{poly_id} column (\verb{1..N}) to \code{result_tbl}.}
 non-\code{NULL}, a 2-band compressed GeoTIFF (\code{poly_id} as \code{INT4S},
 \code{terrain_bin} as \code{INT4S}) is written block-by-block during the same DEM
 pass so that final 25m RRM rating/RSI rasters can be materialized in seconds.}
+
+\item{rivers_tbl}{Optional character name of a DuckDB table or view holding
+river polygons (e.g. \code{"V_RIVERS"} with a \code{Shape} geometry column). When
+supplied together with a non-\code{NULL} \code{river_buffer_m}, pixels within
+\code{river_buffer_m} metres of a river polygon are flagged directly in
+\code{terrain_bin} (and summarized as \code{IN_RIVER_BUFFER} on \code{result_tbl}) so
+\code{SITE_M3A = 'a'} and riparian adjustments are restricted to the river buffer
+instead of the entire touching VRI polygon.}
+
+\item{river_buffer_m}{Numeric buffer distance in metres around \code{rivers_tbl}
+polygons (default \code{100}). Set to \code{NULL} to disable per-pixel river buffering
+and retain legacy whole-polygon river adjacency (\code{INTERSECTS_RIVER}).}
 }
 \value{
 The name of the result table (\code{result_tbl}) invisibly.  The caller
@@ -68,7 +82,18 @@ full \code{SpatVector} polygon objects. Polygon-to-cell ID assignment is
 rasterized in batches to avoid materializing all source polygons in memory
 at once.
 
-\strong{SLOPE_MOD} derivation rules (identical to \code{\link[=merge_elevation_raster_on_sf]{merge_elevation_raster_on_sf()}}):
+\strong{2026 categorical terrain variables} (computed at both polygon and 25m
+\code{terrain_bin} resolution):
+\itemize{
+\item \code{ELEV_BAND} - \code{"0-1200"} (\verb{<= 1200}), \code{"1201-1500"} (\verb{<= 1500}), \code{"1501+"} (\verb{> 1500})
+\item \code{ASPECT_CAT} - \code{"Flat"} (\code{slope < 10}), \code{"North"} (\verb{> 315} or \verb{< 45}),
+\code{"East"} (\verb{< 135}), \code{"South"} (\verb{< 225}), \code{"West"} (\verb{<= 315})
+\item \code{SLOPE_CAT} - \code{"Flat"} (\verb{< 10}), \code{"VL"} (\verb{<= 40}), \code{"L"} (\verb{<= 60}),
+\code{"M"} (\verb{<= 100}), \code{"H-VH"} (\verb{> 100})
+}
+
+\strong{SLOPE_MOD} derivation rules (retained for upstream BEU/cliff rules,
+identical to \code{\link[=merge_elevation_raster_on_sf]{merge_elevation_raster_on_sf()}}):
 \itemize{
 \item \code{j} - gentle slope: 10-25 \% (non CWH/MH) or 10-35 \% (CWH/MH)
 \item \code{k} - cool aspect (285-359 or 0-134 deg) AND moderate slope

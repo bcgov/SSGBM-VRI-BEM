@@ -1,7 +1,7 @@
 # Internal helpers -----------------------------------------------------------
 
 .rrm_duckdb_join_keys <- function(animal, decile) {
-  if (animal == "moose") {
+  if (animal %in% c("moose", "bear")) {
     return(c(
       ECO_SEC = "Eco_sec",
       BGC_ZONE = "Bgc_zone",
@@ -9,29 +9,11 @@
       BGC_VRT = "Bgc_vrt",
       BGC_PHASE = "Bgc_phase",
       stats::setNames("Beumc", sprintf("BEUMC_S%d", decile)),
-      SLOPE_MOD = "Slope_mod",
+      SLOPE_CAT = "Slope_cat",
+      ASPECT_CAT = "Aspect_cat",
       SITE_M3A = "Site_m3a",
       SNOW_CODE = "Snow_code",
-      ABOVE_ELEV_THOLD = "Above_Elev_Thold",
-      stats::setNames("Crown_all", sprintf("CROWN_ALL_%d", decile)),
-      stats::setNames("Strct_d", sprintf("STRCT_S%d", decile)),
-      stats::setNames("Stand_d", sprintf("STAND_A%d", decile))
-    ))
-  }
-
-  if (animal == "bear") {
-    return(c(
-      ECO_SEC = "Eco_sec",
-      BGC_ZONE = "Bgc_zone",
-      BGC_SUBZON = "Bgc_subzon",
-      BGC_VRT = "Bgc_vrt",
-      BGC_PHASE = "Bgc_phase",
-      stats::setNames("Beumc", sprintf("BEUMC_S%d", decile)),
-      SLOPE_MOD = "Slope_mod",
-      SITE_M3A = "Site_m3a",
-      Salmon = "Salmon",
-      SNOW_CODE = "Snow_code",
-      ABOVE_ELEV_THOLD = "Above_Elev_Thold",
+      ELEV_BAND = "Elev_band",
       stats::setNames("Crown_all", sprintf("CROWN_ALL_%d", decile)),
       stats::setNames("Strct_d", sprintf("STRCT_S%d", decile)),
       stats::setNames("Stand_d", sprintf("STAND_A%d", decile))
@@ -60,7 +42,7 @@
 .rrm_duckdb_join_condition <- function(v_alias, r_alias, key_map) {
   paste(
     sprintf(
-      "%s.%s IS NOT DISTINCT FROM %s.%s",
+      "NULLIF(CAST(%s.%s AS VARCHAR), '') IS NOT DISTINCT FROM NULLIF(CAST(%s.%s AS VARCHAR), '')",
       v_alias,
       names(key_map),
       r_alias,
@@ -84,13 +66,18 @@
     name_map <- c(
       name_map,
       BEUMC = "Beumc",
-      SLOPE_MOD = "Slope_mod",
+      SLOPE_CAT = "Slope_cat",
+      ASPECT_CAT = "Aspect_cat",
       SITE_M3A = "Site_m3a",
       SNOW_CODE = "Snow_code",
-      ABOVE_ELEV_THOLD = "Above_Elev_Thold",
+      ELEV_BAND = "Elev_band",
       CROWN_ALL = "Crown_all",
+      CROWN_MOOSE = "Crown_all",
+      CROWN_BEAR = "Crown_all",
       STRCT = "Strct_d",
-      STAND = "Stand_d"
+      STRCT_D = "Strct_d",
+      STAND = "Stand_d",
+      STAND_D = "Stand_d"
     )
   }
 
@@ -100,18 +87,25 @@
       HUCK_ASP = "Huck_asp",
       CROWN_ALL = "Crown_All",
       STRCT = "Strct_d",
-      STAND = "Stand_d"
+      STRCT_D = "Strct_d",
+      STAND = "Stand_d",
+      STAND_D = "Stand_d"
     )
   }
 
   current_names <- names(rrm_dt)
+  upper_names <- toupper(current_names)
   for (src_name in names(name_map)) {
     dest_name <- unname(name_map[[src_name]])
-    src_idx <- match(src_name, current_names)
-    if (is.na(src_idx) || dest_name %in% current_names) {
+    if (dest_name %in% current_names) {
+      next
+    }
+    src_idx <- match(toupper(src_name), upper_names)
+    if (is.na(src_idx)) {
       next
     }
     current_names[src_idx] <- dest_name
+    upper_names[src_idx] <- toupper(dest_name)
   }
   names(rrm_dt) <- current_names
   rrm_dt
@@ -123,7 +117,7 @@
     paste0(
       "((j.FORESTED_%1$d = 'Y' AND j.STRCT_S%1$d = '7a' AND j.VRI_AGE_CL_STS = -1) ",
       "OR (j.FORESTED_%1$d = 'N' AND j.STRCT_S%1$d IS NULL ",
-      "AND j.ABOVE_ELEV_THOLD = 'N' AND j.STS_CLIMAX_%1$d IS NOT NULL))"
+      "AND j.ELEV_BAND = '1501+' AND j.STS_CLIMAX_%1$d IS NOT NULL))"
     ),
     decile
   )

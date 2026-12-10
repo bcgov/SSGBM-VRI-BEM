@@ -236,12 +236,14 @@ merge_vri_pem_duckdb <- function(conn) {
 #'
 #' When `PEM_PRED_CLASS` is present on `vri_bem_tbl` and is neither `NULL` nor
 #' `'non-forested'`, sets `BEUMC_S1 = PEM_PRED_CLASS`, `SDEC_1 = 10`, and zeroes
-#' out `SDEC_2` / `SDEC_3`. Polygons where `PEM_PRED_CLASS IS NULL` or
-#' `LOWER(PEM_PRED_CLASS) = 'non-forested'` retain their BEM deciles (`BEUMC_S1..3`,
-#' `SDEC_1..3`).
+#' out `SDEC_2` / `SDEC_3`. Polygons (or 25m terrain cell-groups) where
+#' `PEM_PRED_CLASS IS NULL`, `LOWER(PEM_PRED_CLASS) = 'non-forested'`, or where
+#' the BEM corrections identified a non-forested feature (e.g. lake, wetland,
+#' river, glacier, cliff `CL`, rock, talus, anthropogenic) retain their BEM
+#' assignment.
 #'
 #' @param conn A DuckDB connection.
-#' @param vri_bem_tbl Character. Name of the VRI-BEM table in DuckDB.
+#' @param vri_bem_tbl Character. Name of the VRI-BEM polygon or cell-group table in DuckDB.
 #' @return Invisibly returns `vri_bem_tbl`.
 #' @export
 apply_pem_beu_duckdb <- function(conn, vri_bem_tbl = "VRIBEM") {
@@ -263,7 +265,11 @@ apply_pem_beu_duckdb <- function(conn, vri_bem_tbl = "VRIBEM") {
            BEUMC_S3 = NULL
        WHERE PEM_PRED_CLASS IS NOT NULL
          AND TRIM(PEM_PRED_CLASS) != ''
-         AND LOWER(TRIM(PEM_PRED_CLASS)) != 'non-forested';",
+         AND LOWER(TRIM(PEM_PRED_CLASS)) != 'non-forested'
+         AND (BEUMC_S1 IS NULL OR BEUMC_S1 NOT IN (
+           'LL', 'LS', 'OW', 'RE', 'RI', 'WL', 'BB', 'CL',
+           'GB', 'GL', 'GP', 'MI', 'RO', 'TA', 'TC', 'TR', 'UV', 'UR', 'AP', 'BU'
+         ));",
       vri_bem_tbl
     )
   )

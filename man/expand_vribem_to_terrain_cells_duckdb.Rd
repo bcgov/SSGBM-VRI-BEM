@@ -20,7 +20,7 @@ expand_vribem_to_terrain_cells_duckdb(
 specified).}
 
 \item{terrain_counts_tbl}{Character. Name of the terrain counts table
-\verb{(poly_id, terrain_bin, n_pixels, cell_area_m2)}.}
+\verb{(poly_id, terrain_bin, n_pixels, cell_area_m2, ...)}.}
 
 \item{result_tbl}{Character. Name of the expanded cell-group table to create
 (default \code{"V_VRIBEM_CELL_GROUPS"}).}
@@ -34,13 +34,15 @@ Invisibly returns \code{result_tbl}.
 }
 \description{
 Creates a cell-group table in DuckDB by joining \code{vri_bem_tbl} with
-\code{terrain_counts_tbl} on \code{poly_id}, and replacing \code{ABOVE_ELEV_THOLD} and
-\code{SLOPE_MOD} with their exact per-pixel values derived from \code{terrain_bin}.
+\code{terrain_counts_tbl} on \code{poly_id}, and replacing \code{ELEV_BAND}, \code{ASPECT_CAT},
+\code{SLOPE_CAT}, \code{ABOVE_ELEV_THOLD}, \code{SLOPE_MOD}, \code{MEAN_SLOPE}, and (when river
+buffering was enabled in \code{\link[=merge_elevation_duckdb]{merge_elevation_duckdb()}}) \code{SITE_M3A} with their
+exact per-pixel values derived from \code{terrain_bin}.
 }
 \details{
-When \code{vribem_corrections_view()} and \code{vribem_beu_rules_update()} are run on
-this expanded cell-group table (Option B — Zero-Compromise Mode), cliff
-(\code{CL}), alpine/parkland elevation threshold rules, and aspect/slope BEU rules
-are evaluated at exact 25m raster resolution without materializing a
-60-band GeoTIFF stack.
+When \code{\link[=apply_cell_group_terrain_rules_duckdb]{apply_cell_group_terrain_rules_duckdb()}} and \code{vribem_beu_rules_update()}
+are run on this expanded cell-group table (Option B — Zero-Compromise Mode),
+cliff (\code{CL}), river-buffered flat floodplain riparian rules, elevation band,
+and aspect/slope BEU rules are evaluated at exact 25m raster resolution
+without materializing a 60-band GeoTIFF stack.
 }

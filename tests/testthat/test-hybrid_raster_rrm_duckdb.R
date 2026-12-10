@@ -115,10 +115,13 @@ test_that("merge_elevation_duckdb populates POLY_TERRAIN_COUNTS and writes 2-ban
     index_raster_path   = idx_tif
   )
 
-  # 1. Result table has poly_id and multiple terrain_bins in polygon 1
-  res <- DBI::dbGetQuery(conn, "SELECT poly_id, TEIS_ID, ELEV, ABOVE_ELEV_THOLD, SLOPE_MOD FROM VRIBEM_ELEV ORDER BY poly_id")
+  # 1. Result table has poly_id and 2026 terrain columns
+  res <- DBI::dbGetQuery(conn, "SELECT poly_id, TEIS_ID, ELEV, ELEV_BAND, ASPECT_CAT, SLOPE_CAT, ABOVE_ELEV_THOLD, SLOPE_MOD FROM VRIBEM_ELEV ORDER BY poly_id")
   expect_equal(nrow(res), 2L)
   expect_equal(res$poly_id, c(1L, 2L))
+  expect_true(all(!is.na(res$ELEV_BAND)))
+  expect_true(all(!is.na(res$ASPECT_CAT)))
+  expect_true(all(!is.na(res$SLOPE_CAT)))
 
   # 2. POLY_TERRAIN_COUNTS has exact pixel counts summing to 100 pixels per polygon (10x10 = 100)
   tc <- DBI::dbGetQuery(conn, "SELECT * FROM POLY_TERRAIN_COUNTS ORDER BY poly_id, terrain_bin")
@@ -141,14 +144,14 @@ test_that("merge_elevation_duckdb populates POLY_TERRAIN_COUNTS and writes 2-ban
   vals <- terra::values(idx_r, dataframe = TRUE)
   valid_vals <- vals[!is.na(vals$poly_id), ]
   expect_equal(nrow(valid_vals), 200L)
-  expect_true(all(valid_vals$terrain_bin >= 0 & valid_vals$terrain_bin <= 15))
+  expect_true(all(valid_vals$terrain_bin >= 0 & valid_vals$terrain_bin <= 371))
 })
 
 # ---------------------------------------------------------------------------
 # 2. Option A: Polygon preparation + Cell-Group RRM + Blockwise Raster Export
 # ---------------------------------------------------------------------------
 
-test_that("Option A: cell-group RRM evaluates per-pixel terrain_bin and exports exact 25m rasters", {
+test_that("Option A: cell-group RRM evaluates per-pixel 2026 terrain_bin and exports exact 25m rasters", {
   conn <- make_test_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
@@ -167,32 +170,33 @@ test_that("Option A: cell-group RRM evaluates per-pixel terrain_bin and exports 
     index_raster_path   = idx_tif
   )
 
-  # Create a synthetic RRM rating table where rating depends on ABOVE_ELEV_THOLD and SLOPE_MOD
+  # Create a synthetic 2026 RRM rating table where rating depends on ELEV_BAND, SLOPE_CAT, and ASPECT_CAT
   # Polygon 1 (SBS/mc/2, BEUMC=SB):
-  #   - ABOVE_ELEV_THOLD = 'N' (terrain_bin even) -> rating 1 (High, RSI = 1.0)
-  #   - ABOVE_ELEV_THOLD = 'Y' (terrain_bin odd)  -> rating 5 (Very Low, RSI = 0.05)
+  #   - Flat, ELEV_BAND = '0-1200' -> rating 1 (High, RSI = 1.0)
+  #   - Flat, ELEV_BAND = '1501+'  -> rating 5 (Very Low, RSI = 0.05)
   # Polygon 2 (ESSF/mc, BEUMC=EF & AV):
-  #   - SLOPE_MOD = 'w' -> rating 2 (Moderately High, RSI = 0.75)
-  #   - else            -> rating 4 (Low, RSI = 0.25)
+  #   - South-facing slope (atan(0.48) = 25.6 deg -> 28.5% -> SLOPE_CAT = 'VL', ASPECT_CAT = 'South', ELEV_BAND = '0-1200')
+  #     -> rating 2 (EF) / 3 (AV)
   rrm_dt <- data.table::data.table(
-    Eco_sec          = rep("NRA", 6),
-    Bgc_zone         = c("SBS", "SBS", "ESSF", "ESSF", "ESSF", "ESSF"),
-    Bgc_subzon       = c("mc",  "mc",  "mc",   "mc",   "mc",   "mc"),
-    Bgc_vrt          = c("2",   "2",   NA,     NA,     NA,     NA),
-    Bgc_phase        = as.character(rep(NA, 6)),
-    Beumc            = c("SB",  "SB",  "EF",   "EF",   "AV",   "AV"),
-    Site_m3a         = c(NA,    NA,    NA,     NA,     "a",    "a"),
-    Slope_mod        = c(NA,    NA,    "w",    NA,     "w",    NA),
-    Above_Elev_Thold = c("N",   "Y",   "N",    "N",    "N",    "N"),
-    Crown_all        = c("VH",  "VH",  "M",    "M",    NA,     NA),
-    Strct_d          = c("7",   "7",   "6",    "6",    "3b",   "3b"),
-    Stand_d          = c("C",   "C",   "M",    "M",    NA,     NA),
-    Snow_code        = c("M",   "M",   "H",    "H",    "H",    "H"),
-    Hectares         = rep(10.0, 6),
-    MALAN_WFD_6C     = c(1L,    5L,    2L,     4L,     3L,     4L),
-    MALAN_WFD_RSI    = c(1.0,   0.05,  0.75,   0.25,   0.50,   0.25),
-    MALAN_WS_6C      = c(2L,    6L,    1L,     3L,     2L,     5L),
-    MALAN_WS_RSI     = c(0.75,  0.0,   1.0,    0.50,   0.75,   0.05)
+    Eco_sec       = rep("NRA", 6),
+    Bgc_zone      = c("SBS",    "SBS",   "ESSF",   "ESSF",  "ESSF",   "ESSF"),
+    Bgc_subzon    = c("mc",     "mc",    "mc",     "mc",    "mc",     "mc"),
+    Bgc_vrt       = c("2",      "2",     NA,       NA,      NA,       NA),
+    Bgc_phase     = as.character(rep(NA, 6)),
+    Beumc         = c("SB",     "SB",    "EF",     "EF",    "AV",     "AV"),
+    Site_m3a      = c(NA,       NA,      NA,       NA,      "a",      "a"),
+    Slope_cat     = c("Flat",   "Flat",  "VL",     "Flat",  "VL",     "Flat"),
+    Aspect_cat    = c("Flat",   "Flat",  "South",  "Flat",  "South",  "Flat"),
+    Elev_band     = c("0-1200", "1501+", "0-1200", "0-1200","0-1200", "0-1200"),
+    Crown_all     = c("VH",     "VH",    "M",      "M",     NA,       NA),
+    Strct_d       = c("7",      "7",     "6",      "6",     "3b",     "3b"),
+    Stand_d       = c("C",      "C",     "M",      "M",     NA,       NA),
+    Snow_code     = c("M",      "M",     "H",      "H",     "H",      "H"),
+    Hectares      = rep(10.0, 6),
+    MALAN_WFD_6C  = c(1L,       5L,      2L,       4L,      3L,       4L),
+    MALAN_WFD_RSI = c(1.0,      0.05,    0.75,     0.25,    0.50,     0.25),
+    MALAN_WS_6C   = c(2L,       6L,      1L,       3L,      2L,       5L),
+    MALAN_WS_RSI  = c(0.75,     0.0,     1.0,      0.50,    0.75,     0.05)
   )
 
   # Ensure FORESTED_1..3 and STS_CLIMAX_1..3 are present on VRIBEM_ELEV for merge_rrm_on_vri_duckdb
@@ -214,16 +218,17 @@ test_that("Option A: cell-group RRM evaluates per-pixel terrain_bin and exports 
     aggregate_to_polygons = TRUE
   )
 
-  # Verify cell-group ratings in Polygon 1 differ between low-elev (bin 0) and high-elev (bin 1)
+  # Verify cell-group ratings in Polygon 1 differ between Flat 0-1200 and Flat 1501+
   p1_cells <- DBI::dbGetQuery(
     conn,
-    "SELECT terrain_bin, ABOVE_ELEV_THOLD, MALAN_WFD_6C_SU_1, MALAN_WFD_RSI_SU_WA
+    "SELECT terrain_bin, ELEV_BAND, SLOPE_CAT, ASPECT_CAT, MALAN_WFD_6C_SU_1, MALAN_WFD_RSI_SU_WA
      FROM VRIBEM_CELLS_RRM
-     WHERE poly_id = 1 AND terrain_bin IN (0, 1)
-     ORDER BY terrain_bin"
+     WHERE poly_id = 1 AND SLOPE_CAT = 'Flat' AND ELEV_BAND IN ('0-1200', '1501+')
+     ORDER BY ELEV_BAND"
   )
-  expect_equal(p1_cells$terrain_bin, c(0L, 1L))
-  expect_equal(p1_cells$ABOVE_ELEV_THOLD, c("N", "Y"))
+  expect_equal(p1_cells$ELEV_BAND, c("0-1200", "1501+"))
+  expect_equal(p1_cells$SLOPE_CAT, c("Flat", "Flat"))
+  expect_equal(p1_cells$ASPECT_CAT, c("Flat", "Flat"))
   expect_equal(p1_cells$MALAN_WFD_6C_SU_1, c(1L, 5L))
   expect_equal(p1_cells$MALAN_WFD_RSI_SU_WA, c(1.0, 0.05), tolerance = 1e-6)
 
@@ -248,12 +253,13 @@ test_that("Option A: cell-group RRM evaluates per-pixel terrain_bin and exports 
 
   expect_true(all(file.exists(unlist(written))))
 
-  # Inspect exported 25m MALAN_WFD_6C_SU_WA raster: Polygon 1 must contain BOTH class 1 (north/low) and class 5 (south/high) pixels!
+  # Inspect exported 25m MALAN_WFD_6C_SU_WA raster: Polygon 1 must contain BOTH class 1 (low) and class 5 (high) pixels,
+  # and Polygon 2 must contain class 2 (SLOPE_CAT = 'L', ASPECT_CAT = 'South')!
   r_wfd_6c <- terra::rast(written[["MALAN_WFD_6C_SU_WA"]])
   v_wfd_6c <- terra::values(r_wfd_6c, mat = FALSE)
   expect_true(1 %in% v_wfd_6c)
   expect_true(5 %in% v_wfd_6c)
-  expect_true(2 %in% v_wfd_6c) # From Polygon 2 steep warm slope (SLOPE_MOD = 'w')
+  expect_true(2 %in% v_wfd_6c)
 
   # Inspect exported 25m MALAN_WFD_RSI_SU_WA raster:
   r_wfd_rsi <- terra::rast(written[["MALAN_WFD_RSI_SU_WA"]])
@@ -391,4 +397,118 @@ test_that("sync_terrain_counts_duckdb reconciles split polygons proportionally",
   expect_equal(tc_after$poly_id, c(2L, 3L, 4L))
   expect_equal(tc_after$px, c(100, 50, 50), tolerance = 1e-6)
   expect_equal(tc_after$area, c(62500, 31250, 31250), tolerance = 1e-3)
+})
+
+# ---------------------------------------------------------------------------
+# 5. Configurable river buffer (river_buffer_m) & per-pixel flat riparian rule
+# ---------------------------------------------------------------------------
+
+test_that("river_buffer_m restricts SITE_M3A='a' and flat floodplain updates to buffered pixels", {
+  conn <- make_test_conn()
+  on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
+
+  bc_crs <- "EPSG:3005"
+  # 500m x 250m flat DEM (20 x 10 interior cells at 25m) + 1-cell border
+  r <- terra::rast(
+    xmin = 499975, xmax = 500525,
+    ymin = 599975, ymax = 600275,
+    resolution = 25,
+    crs = bc_crs
+  )
+  terra::values(r) <- 800
+
+  # Single large 500m x 250m flat SBS polygon touching a river on its western edge (x = 500000)
+  DBI::dbExecute(conn, "
+    CREATE OR REPLACE TABLE VRI_RIV_TEST AS
+    SELECT
+      201 AS TEIS_ID, 'NRA' AS ECO_SEC,
+      'SBS' AS BGC_ZONE, 'mc' AS BGC_SUBZON, '2' AS BGC_VRT, NULL::VARCHAR AS BGC_PHASE,
+      10 AS SDEC_1, 'SB' AS BEUMC_S1, 'Y' AS FORESTED_1, '7' AS STRCT_S1, 'C' AS STAND_A1,
+      0 AS SDEC_2, NULL::VARCHAR AS BEUMC_S2, NULL::VARCHAR AS FORESTED_2, NULL::VARCHAR AS STRCT_S2, NULL::VARCHAR AS STAND_A2,
+      0 AS SDEC_3, NULL::VARCHAR AS BEUMC_S3, NULL::VARCHAR AS FORESTED_3, NULL::VARCHAR AS STRCT_S3, NULL::VARCHAR AS STAND_A3,
+      NULL::VARCHAR AS SITE_M3A, NULL::VARCHAR AS SMPL_TYPE,
+      'VH' AS CROWN_ALL, 'M' AS SNOW_CODE,
+      ST_GeomFromText('POLYGON ((500000 600000, 500500 600000, 500500 600250, 500000 600250, 500000 600000))') AS Shape;
+  ")
+
+  # River polygon immediately west of x = 500000 (x in [499950, 500000])
+  DBI::dbExecute(conn, "
+    CREATE OR REPLACE TABLE V_RIVERS AS
+    SELECT
+      1 AS RIVER_ID,
+      ST_GeomFromText('POLYGON ((499950 600000, 500000 600000, 500000 600250, 499950 600250, 499950 600000))') AS Shape;
+  ")
+
+  # Default 100m buffer (4 columns x 10 rows = 40 pixels inside buffer; 160 pixels outside)
+  merge_elevation_duckdb(
+    conn                = conn,
+    elev_raster         = r,
+    vri_bem_tbl         = "VRI_RIV_TEST",
+    elevation_threshold = 1500,
+    result_tbl          = "VRI_RIV_100",
+    terrain_counts_tbl  = "TC_RIV_100",
+    rivers_tbl          = "V_RIVERS",
+    river_buffer_m      = 100
+  )
+
+  expand_vribem_to_terrain_cells_duckdb(
+    conn               = conn,
+    vri_bem_tbl        = "VRI_RIV_100",
+    terrain_counts_tbl = "TC_RIV_100",
+    result_tbl         = "CELLS_RIV_100"
+  )
+
+  apply_cell_group_terrain_rules_duckdb(
+    conn            = conn,
+    cell_groups_tbl = "CELLS_RIV_100",
+    apply_cliff     = TRUE,
+    apply_riparian  = TRUE
+  )
+
+  c100 <- DBI::dbGetQuery(
+    conn,
+    "SELECT SITE_M3A, BEUMC_S1, SLOPE_CAT, n_pixels FROM CELLS_RIV_100 ORDER BY SITE_M3A NULLS FIRST"
+  )
+  expect_equal(nrow(c100), 2L)
+  # Outside 100m buffer: SITE_M3A is NA, BEUMC_S1 remains 'SB', 160 pixels
+  expect_true(is.na(c100$SITE_M3A[1]))
+  expect_equal(c100$BEUMC_S1[1], "SB")
+  expect_equal(c100$n_pixels[1], 160)
+  # Inside 100m buffer & Flat in SBS: SITE_M3A = 'a', BEUMC_S1 updated to 'WR', 40 pixels
+  expect_equal(c100$SITE_M3A[2], "a")
+  expect_equal(c100$BEUMC_S1[2], "WR")
+  expect_equal(c100$n_pixels[2], 40)
+
+  # Configurable 200m buffer doubles the buffered floodplain area (80 pixels vs 120 pixels)
+  merge_elevation_duckdb(
+    conn                = conn,
+    elev_raster         = r,
+    vri_bem_tbl         = "VRI_RIV_TEST",
+    elevation_threshold = 1500,
+    result_tbl          = "VRI_RIV_200",
+    terrain_counts_tbl  = "TC_RIV_200",
+    rivers_tbl          = "V_RIVERS",
+    river_buffer_m      = 200
+  )
+  expand_vribem_to_terrain_cells_duckdb(conn, "VRI_RIV_200", "TC_RIV_200", "CELLS_RIV_200")
+  c200 <- DBI::dbGetQuery(conn, "SELECT SITE_M3A, n_pixels FROM CELLS_RIV_200 ORDER BY SITE_M3A NULLS FIRST")
+  expect_equal(c200$n_pixels, c(120, 80))
+
+  # Disabled buffer (river_buffer_m = NULL) keeps legacy whole-polygon SITE_M3A untouched
+  DBI::dbExecute(conn, "UPDATE VRI_RIV_TEST SET SITE_M3A = 'a';")
+  merge_elevation_duckdb(
+    conn                = conn,
+    elev_raster         = r,
+    vri_bem_tbl         = "VRI_RIV_TEST",
+    elevation_threshold = 1500,
+    result_tbl          = "VRI_RIV_NULL",
+    terrain_counts_tbl  = "TC_RIV_NULL",
+    rivers_tbl          = "V_RIVERS",
+    river_buffer_m      = NULL
+  )
+  expand_vribem_to_terrain_cells_duckdb(conn, "VRI_RIV_NULL", "TC_RIV_NULL", "CELLS_RIV_NULL")
+  cnull <- DBI::dbGetQuery(conn, "SELECT SITE_M3A, n_pixels FROM CELLS_RIV_NULL")
+  expect_equal(nrow(cnull), 1L)
+  expect_equal(cnull$SITE_M3A, "a")
+  expect_equal(cnull$n_pixels, 200)
 })

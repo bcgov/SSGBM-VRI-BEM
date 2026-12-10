@@ -53,8 +53,8 @@ default_row <- function(...) {
     list(
       ECO_SEC = "COAST", BGC_ZONE = "CWH", BGC_SUBZON = "vm",
       BGC_VRT = NA_character_, BGC_PHASE = NA_character_,
-      SLOPE_MOD = "0", SITE_M3A = "A", SNOW_CODE = "A",
-      ABOVE_ELEV_THOLD = "N",
+      SLOPE_CAT = "VL", ASPECT_CAT = "North", SITE_M3A = "A", SNOW_CODE = "A",
+      ELEV_BAND = "0-1200",
       SDEC_1 = 5L, BEUMC_S1 = "AT", FORESTED_1 = "Y",
       CROWN_ALL_1 = "M", STRCT_S1 = "4", STAND_A1 = "C",
       SDEC_2 = 5L, BEUMC_S2 = "SBS", FORESTED_2 = "Y",
@@ -110,8 +110,8 @@ test_that("result contains expected columns", {
   make_vri_tbl(conn, df = default_row())
   result <- create_RRM_ecosystem_duckdb(conn, "VRIBEM_TEST")
   expected_cols <- c("ECO_SEC", "BGC_ZONE", "BGC_SUBZON", "BGC_VRT", "BGC_PHASE",
-                     "BEUMC", "SLOPE_MOD", "SITE_M3A", "SNOW_CODE",
-                     "ABOVE_ELEV_THOLD", "CROWN_ALL", "STRCT", "STAND",
+                     "BEUMC", "SLOPE_CAT", "ASPECT_CAT", "SITE_M3A", "SNOW_CODE",
+                     "ELEV_BAND", "CROWN_ALL", "STRCT", "STAND",
                      "FORESTED", "Hectares")
   for (col in expected_cols) {
     expect_true(col %in% names(result), info = paste("missing column:", col))
@@ -300,50 +300,49 @@ test_that("moose variant returns same result as base", {
 # create_RRM_ecosystem_bear_duckdb
 # ---------------------------------------------------------------------------
 
-test_that("bear variant returns data.frame with Salmon column", {
+test_that("bear variant returns data.frame with 2026 terrain columns", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
-  df <- default_row(Salmon = "N")
+  df <- default_row()
   make_vri_tbl(conn, df = df)
 
   result <- create_RRM_ecosystem_bear_duckdb(conn, "VRIBEM_TEST")
   expect_s3_class(result, "data.frame")
-  expect_true("Salmon" %in% names(result))
+  expect_true(all(c("SLOPE_CAT", "ASPECT_CAT", "ELEV_BAND") %in% names(result)))
 })
 
-test_that("bear variant groups by Salmon — two Salmon levels → separate rows", {
+test_that("bear variant groups by ELEV_BAND and ASPECT_CAT — two levels -> separate rows", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
   df <- rbind(
     transform(default_row(SDEC_2 = 0L, BEUMC_S2 = NA_character_,
-                          FORESTED_2 = NA_character_, Salmon = "Y")),
+                          FORESTED_2 = NA_character_, ELEV_BAND = "0-1200", ASPECT_CAT = "North")),
     transform(default_row(SDEC_2 = 0L, BEUMC_S2 = NA_character_,
-                          FORESTED_2 = NA_character_, Salmon = "N"))
+                          FORESTED_2 = NA_character_, ELEV_BAND = "1501+", ASPECT_CAT = "South"))
   )
   make_vri_tbl(conn, df = df)
 
   result <- create_RRM_ecosystem_bear_duckdb(conn, "VRIBEM_TEST")
-  # Both Salmon levels should appear
-  expect_true("Y" %in% result$Salmon)
-  expect_true("N" %in% result$Salmon)
+  expect_true("0-1200" %in% result$ELEV_BAND)
+  expect_true("1501+" %in% result$ELEV_BAND)
+  expect_true("North" %in% result$ASPECT_CAT)
+  expect_true("South" %in% result$ASPECT_CAT)
 })
 
-test_that("bear variant has correct columns (including Salmon, no extra)", {
+test_that("bear variant has correct 2026 columns", {
   conn <- make_conn()
   on.exit(duckdb::dbDisconnect(conn, shutdown = TRUE))
 
-  make_vri_tbl(conn, df = default_row(Salmon = "N"))
+  make_vri_tbl(conn, df = default_row())
   result <- create_RRM_ecosystem_bear_duckdb(conn, "VRIBEM_TEST")
 
   expected <- c("ECO_SEC", "BGC_ZONE", "BGC_SUBZON", "BGC_VRT", "BGC_PHASE",
-                "BEUMC", "SLOPE_MOD", "SITE_M3A", "Salmon", "SNOW_CODE",
-                "ABOVE_ELEV_THOLD", "CROWN_ALL", "STRCT", "STAND",
+                "BEUMC", "SLOPE_CAT", "ASPECT_CAT", "SITE_M3A", "SNOW_CODE",
+                "ELEV_BAND", "CROWN_ALL", "STRCT", "STAND",
                 "FORESTED", "Hectares")
-  for (col in expected) {
-    expect_true(col %in% names(result), info = paste("missing:", col))
-  }
+  expect_equal(names(result), expected)
 })
 
 # ---------------------------------------------------------------------------

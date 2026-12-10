@@ -1,3 +1,14 @@
+#' Apply wetland and optional riparian floodplain BEU corrections inside DuckDB
+#'
+#' @param conn A DuckDB connection.
+#' @param vri_bem Character input VRI-BEM table name.
+#' @param wetlands Character wetlands view/table name.
+#' @param beu_wetland_updates Character lookup table name for wetland BEU updates.
+#' @param result_tbl Character output table name (defaults to `vri_bem`).
+#' @param skip_riparian Logical; if `TRUE`, skip polygon-level floodplain riparian
+#'   reclassification (used when riparian rules are applied at 25m cell-group
+#'   resolution via [apply_cell_group_terrain_rules_duckdb()]).
+#' @export
 vri_bem_wetlands_corrections_view <- function(conn, vri_bem = "VRIBEM_CORRECTIONS", wetlands = "V_WETLANDS", beu_wetland_updates = "beu_wetland_updates", result_tbl = vri_bem, skip_riparian = FALSE) {
   
   # validate inputs ----

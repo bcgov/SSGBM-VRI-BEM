@@ -14,7 +14,7 @@ vribem_corrections_view <- function(conn, vri_bem_tbl = "V_VRIBEM", beu_bec, cle
   
   # validate inputs ----
   validate_views_column_names(conn = conn, 
-                              obj = "V_VRIBEM",
+                              obj = vri_bem_tbl,
                               required_names = c("SDEC_1", "BEUMC_S1", "REALM_1", "GROUP_1", "CLASS_1", "KIND_1", "SITE_S1", "SITEAM_S1A",
                                                  "SITEAM_S1B", "SITEAM_S1C", "SITEAM_S1D", "SITEMC_S1", "SITE_M1A", "SITE_M1B", "STRCT_S1",
                                                  "STRCT_M1", "STAND_A1", "SERAL_1", "TREE_C1", "SHRUB_C1", "DISTCLS_1", "DISTSCLS_1",
@@ -31,7 +31,9 @@ vribem_corrections_view <- function(conn, vri_bem_tbl = "V_VRIBEM", beu_bec, cle
                                                  "COV_PCT_1", "LBL_VEGCOV", "Area_Ha", "BGC_ZONE", "BGC_SUBZON",
                                                  "SPEC_PCT_1"))
 
-  DBI::dbExecute(conn, sprintf("CREATE OR REPLACE TABLE %s AS (SELECT vri_bem.* FROM %s vri_bem);", result_tbl, vri_bem_tbl))
+  if (!identical(result_tbl, vri_bem_tbl)) {
+    DBI::dbExecute(conn, sprintf("CREATE OR REPLACE TABLE %s AS (SELECT vri_bem.* FROM %s vri_bem);", result_tbl, vri_bem_tbl))
+  }
   
   add_col_to_tbl(conn, tbl_name = result_tbl, col = "lbl_edit", type = "VARCHAR DEFAULT ''")
   add_col_to_tbl(conn, tbl_name = result_tbl, col = "DEC_Total", type = "INTEGER DEFAULT 0")

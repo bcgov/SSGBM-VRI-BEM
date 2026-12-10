@@ -15,22 +15,25 @@ create_RRM_ecosystem_moose_duckdb(
 \arguments{
 \item{conn}{A DuckDB connection with the spatial extension loaded.}
 
-\item{vri_bem_tbl}{Character. Name of the VRI-BEM table. Must contain a
-\code{Shape} geometry column, decile fields (\code{SDEC_1–3},
-  \code{BEUMC_S1–3}, \code{FORESTED_1–3}, \code{CROWN_ALL_1–3},
-  \code{STRCT_S1–3}, \code{STAND_A1–3}), projected age-class columns
-(\code{STS_i_Age_*}, \code{STAND_i_Age_*} for \code{i} in 1–3), and
-grouping columns (\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON},
-\code{BGC_VRT}, \code{BGC_PHASE}, \code{SLOPE_MOD}, \code{SITE_M3A},
-\code{SNOW_CODE}, \code{ABOVE_ELEV_THOLD}).}
+\item{vri_bem_tbl}{Character. Name of the VRI-BEM polygon or cell-group table.
+Must contain decile fields (\code{SDEC_1–3}, \code{BEUMC_S1–3},
+  \code{FORESTED_1–3}, \code{CROWN_ALL_1–3}, \code{STRCT_S1–3},
+  \code{STAND_A1–3}), projected age-class columns (\code{STS_i_Age_*},
+\code{STAND_i_Age_*} for \code{i} in 1–3), and grouping columns
+(\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON}, \code{BGC_VRT},
+\code{BGC_PHASE}, \code{SLOPE_CAT}, \code{ASPECT_CAT}, \code{SITE_M3A},
+\code{SNOW_CODE}, \code{ELEV_BAND}).}
 
 \item{n_deciles}{Optional integer (\code{1} or \code{3}). Auto-detected when \code{NULL}.}
 
 \item{terrain_counts_tbl}{Optional character name of a DuckDB cell-group
 terrain table (\code{POLY_TERRAIN_COUNTS}) produced by
-\code{merge_elevation_duckdb()}. When supplied, \code{SLOPE_MOD},
-\code{ABOVE_ELEV_THOLD}, and \code{Hectares} are evaluated at exact 25m raster pixel
-resolution.}
+\code{merge_elevation_duckdb()}. When supplied, \code{SLOPE_CAT}, \code{ASPECT_CAT},
+\code{ELEV_BAND}, river-buffered \code{SITE_M3A}, and \code{Hectares} are evaluated at
+exact 25m raster pixel resolution. When \code{vri_bem_tbl} is already an expanded
+cell-group table (from \code{\link[=expand_vribem_to_terrain_cells_duckdb]{expand_vribem_to_terrain_cells_duckdb()}}), pass
+\code{terrain_counts_tbl = NULL} so post-rule cell-group BEUMCs and exact pixel
+areas (\code{n_pixels * cell_area_m2}) are used directly.}
 
 \item{poly_id_col}{Character column in \code{vri_bem_tbl} linking to
 \code{terrain_counts_tbl$poly_id} (default \code{"poly_id"}).}

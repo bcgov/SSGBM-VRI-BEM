@@ -1,3 +1,9 @@
+#' Apply forested BEU update rules inside DuckDB
+#'
+#' @param conn A DuckDB connection.
+#' @param vri_bem Character table name to update in place.
+#' @param rules_tbl Character DuckDB table name created by [import_rules_to_duckdb()].
+#' @export
 vribem_beu_rules_update <- function(conn, vri_bem, rules_tbl = "beu_update_rules") {
   
   #SPEC_PCT columns need to be numeric with 0 instead of NA
@@ -116,6 +122,12 @@ vribem_beu_rules_update <- function(conn, vri_bem, rules_tbl = "beu_update_rules
 }
 
 
+#' Import forested BEU update rules Excel workbook into DuckDB
+#'
+#' @param conn A DuckDB connection.
+#' @param rules_xl Character path to the BEU update rules Excel workbook.
+#' @param tbl_name Character destination table name in DuckDB.
+#' @export
 import_rules_to_duckdb <- function(conn, rules_xl, tbl_name = "beu_update_rules") {
   # read in rules
   stopifnot(file.exists(rules_xl))

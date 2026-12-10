@@ -9,14 +9,14 @@ create_RRM_ecosystem_huckleberry_duckdb(conn, vri_bem_tbl, n_deciles = NULL)
 \arguments{
 \item{conn}{A DuckDB connection with the spatial extension loaded.}
 
-\item{vri_bem_tbl}{Character. Name of the VRI-BEM table. Must contain a
-\code{Shape} geometry column, decile fields (\code{SDEC_1–3},
-  \code{BEUMC_S1–3}, \code{FORESTED_1–3}, \code{CROWN_ALL_1–3},
-  \code{STRCT_S1–3}, \code{STAND_A1–3}), projected age-class columns
-(\code{STS_i_Age_*}, \code{STAND_i_Age_*} for \code{i} in 1–3), and
-grouping columns (\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON},
-\code{BGC_VRT}, \code{BGC_PHASE}, \code{SLOPE_MOD}, \code{SITE_M3A},
-\code{SNOW_CODE}, \code{ABOVE_ELEV_THOLD}).}
+\item{vri_bem_tbl}{Character. Name of the VRI-BEM polygon or cell-group table.
+Must contain decile fields (\code{SDEC_1–3}, \code{BEUMC_S1–3},
+  \code{FORESTED_1–3}, \code{CROWN_ALL_1–3}, \code{STRCT_S1–3},
+  \code{STAND_A1–3}), projected age-class columns (\code{STS_i_Age_*},
+\code{STAND_i_Age_*} for \code{i} in 1–3), and grouping columns
+(\code{ECO_SEC}, \code{BGC_ZONE}, \code{BGC_SUBZON}, \code{BGC_VRT},
+\code{BGC_PHASE}, \code{SLOPE_CAT}, \code{ASPECT_CAT}, \code{SITE_M3A},
+\code{SNOW_CODE}, \code{ELEV_BAND}).}
 
 \item{n_deciles}{Optional integer (\code{1} or \code{3}). Auto-detected when \code{NULL}.}
 }

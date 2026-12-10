@@ -11,8 +11,8 @@ calc_capability_rating <- function(rrm_dt, animal) {
 
   if(animal %in% c("bear","moose")){
     if (FALSE) {
-      .<-Eco_sec<-Bgc_zone<-Bgc_subzon<-Bgc_vrt<-Bgc_phase<- Beumc<-Slope_mod<-Site_m3a<-
-      Salmon<-Snow_code<-Above_Elev_Thold<-Crown_all<-NULL
+      .<-Eco_sec<-Bgc_zone<-Bgc_subzon<-Bgc_vrt<-Bgc_phase<-Beumc<-Slope_cat<-Aspect_cat<-Site_m3a<-
+      Snow_code<-Elev_band<-Crown_all<-NULL
     }
   }
 
@@ -35,8 +35,8 @@ calc_capability_rating <- function(rrm_dt, animal) {
 
   group_cols <- switch(
     animal,
-    bear = c("Eco_sec", "Bgc_zone", "Bgc_subzon", "Bgc_vrt", "Bgc_phase", "Beumc", "Slope_mod", "Site_m3a", "Salmon", "Snow_code", "Above_Elev_Thold", "Crown_all"),
-    moose = c("Eco_sec", "Bgc_zone", "Bgc_subzon", "Bgc_vrt", "Bgc_phase", "Beumc", "Slope_mod", "Site_m3a", "Snow_code", "Above_Elev_Thold", "Crown_all"),
+    bear = c("Eco_sec", "Bgc_zone", "Bgc_subzon", "Bgc_vrt", "Bgc_phase", "Beumc", "Slope_cat", "Aspect_cat", "Site_m3a", "Snow_code", "Elev_band", "Crown_all"),
+    moose = c("Eco_sec", "Bgc_zone", "Bgc_subzon", "Bgc_vrt", "Bgc_phase", "Beumc", "Slope_cat", "Aspect_cat", "Site_m3a", "Snow_code", "Elev_band", "Crown_all"),
     huckleberry = c("Eco_sec", "Bgc_zone", "Bgc_subzon", "Bgc_vrt", "Bgc_phase", "Huck_asp", "HUCK_ELEV_Thold", "Crown_All")
   )
 

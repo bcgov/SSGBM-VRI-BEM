@@ -9,7 +9,7 @@ apply_pem_beu_duckdb(conn, vri_bem_tbl = "VRIBEM")
 \arguments{
 \item{conn}{A DuckDB connection.}
 
-\item{vri_bem_tbl}{Character. Name of the VRI-BEM table in DuckDB.}
+\item{vri_bem_tbl}{Character. Name of the VRI-BEM polygon or cell-group table in DuckDB.}
 }
 \value{
 Invisibly returns \code{vri_bem_tbl}.
@@ -17,7 +17,9 @@ Invisibly returns \code{vri_bem_tbl}.
 \description{
 When \code{PEM_PRED_CLASS} is present on \code{vri_bem_tbl} and is neither \code{NULL} nor
 \code{'non-forested'}, sets \code{BEUMC_S1 = PEM_PRED_CLASS}, \code{SDEC_1 = 10}, and zeroes
-out \code{SDEC_2} / \code{SDEC_3}. Polygons where \verb{PEM_PRED_CLASS IS NULL} or
-\code{LOWER(PEM_PRED_CLASS) = 'non-forested'} retain their BEM deciles (\code{BEUMC_S1..3},
-\code{SDEC_1..3}).
+out \code{SDEC_2} / \code{SDEC_3}. Polygons (or 25m terrain cell-groups) where
+\verb{PEM_PRED_CLASS IS NULL}, \code{LOWER(PEM_PRED_CLASS) = 'non-forested'}, or where
+the BEM corrections identified a non-forested feature (e.g. lake, wetland,
+river, glacier, cliff \code{CL}, rock, talus, anthropogenic) retain their BEM
+assignment.
 }

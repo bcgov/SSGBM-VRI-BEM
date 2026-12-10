@@ -229,8 +229,9 @@ merge_geometry_duckdb <- function(conn,
   # 4g. UNION ALL three parts into the final result table
   logger::log_info("UNION ALL three parts into the final result table")
 
+  try(DBI::dbExecute(conn, sprintf("DROP TABLE IF EXISTS temp.main.%s;", result_tbl)), silent = TRUE)
   DBI::dbExecute(conn, sprintf(
-    "CREATE OR REPLACE TEMP TABLE %s AS
+    "CREATE OR REPLACE TABLE %s AS
       SELECT %s FROM %s
       UNION ALL
       SELECT %s FROM %s
@@ -280,5 +281,96 @@ merge_ccb_duckdb <- function(conn,
   )
 
   DBI::dbExecute(conn, sprintf("CREATE INDEX IF NOT EXISTS idx_%s ON %s USING RTREE (Shape);", tolower(result_tbl), result_tbl))
+  invisible(result_tbl)
+}
+
+#' Load a Forest Disturbance Layer (FDL) into DuckDB (with CCB fallback)
+#'
+#' Reads a local Forest Disturbance Layer (`dsn`, e.g. `.gpkg`, `.gdb`, or `.shp`)
+#' into DuckDB via `ST_Read()`, normalizing its geometry column to `Shape` and
+#' optionally filtering to `aoi_wkt`. When `dsn` is `NULL`, builds a compatible
+#' mock `V_FDL` view from `V_CCB` (if present) so the workflow can run without
+#' an external FDL file.
+#'
+#' @param conn A `duckdb_connection` object.
+#' @param dsn Optional character path to a Forest Disturbance Layer dataset.
+#'   When `NULL` (default), falls back to `ccb_tbl` (`"V_CCB"`).
+#' @param layer Optional character layer name (useful when `dsn` is a multi-layer
+#'   `.gdb` or `.gpkg`).
+#' @param aoi_wkt Optional WKT polygon string in EPSG:3005 to filter `dsn`.
+#' @param ccb_tbl Character name of the CCB fallback table/view (default `"V_CCB"`).
+#' @param result_tbl Character name of the resulting table/view (default `"V_FDL"`).
+#' @return Invisibly returns `result_tbl` (or `NULL` if neither `dsn` nor `ccb_tbl`
+#'   is available).
+#' @export
+load_fdl_duckdb <- function(conn,
+                            dsn = NULL,
+                            layer = NULL,
+                            aoi_wkt = NULL,
+                            ccb_tbl = "V_CCB",
+                            result_tbl = "V_FDL") {
+  stopifnot(DBI::dbIsValid(conn))
+
+  if (!is.null(dsn) && nzchar(dsn)) {
+    if (!file.exists(dsn)) {
+      stop("FDL file not found: ", dsn, call. = FALSE)
+    }
+    fdl_path <- gsub("\\\\", "/", dsn)
+    st_read_call <- if (!is.null(layer) && nzchar(layer)) {
+      sprintf("ST_Read('%s', layer='%s')", fdl_path, layer)
+    } else {
+      sprintf("ST_Read('%s')", fdl_path)
+    }
+    desc <- DBI::dbGetQuery(conn, sprintf("DESCRIBE SELECT * FROM %s LIMIT 0;", st_read_call))
+    gcol <- desc$column_name[desc$column_type == "GEOMETRY"][1L]
+    if (is.na(gcol) || !nzchar(gcol)) {
+      stop("No GEOMETRY column found in FDL source: ", dsn, call. = FALSE)
+    }
+    sel_sql <- if (identical(gcol, "Shape")) "*" else sprintf("* EXCLUDE (%s), %s AS Shape", gcol, gcol)
+    where_sql <- if (!is.null(aoi_wkt) && nzchar(aoi_wkt)) {
+      sprintf(" WHERE ST_Intersects(%s, ST_GeomFromText('%s'))", gcol, aoi_wkt)
+    } else {
+      ""
+    }
+    try(DBI::dbExecute(conn, sprintf("DROP VIEW IF EXISTS %s;", result_tbl)), silent = TRUE)
+    DBI::dbExecute(conn, sprintf(
+      "CREATE OR REPLACE TEMP TABLE %s AS SELECT %s FROM %s%s;",
+      result_tbl, sel_sql, st_read_call, where_sql
+    ))
+    logger::log_info("load_fdl_duckdb: loaded FDL from '{dsn}' -> {result_tbl}")
+    return(invisible(result_tbl))
+  }
+
+  has_ccb <- nrow(DBI::dbGetQuery(
+    conn,
+    sprintf(
+      "SELECT 1 FROM duckdb_tables() WHERE table_name = '%1$s'
+       UNION ALL
+       SELECT 1 FROM duckdb_views() WHERE view_name = '%1$s'",
+      ccb_tbl
+    )
+  )) > 0L
+
+  if (!has_ccb) {
+    logger::log_warn("load_fdl_duckdb: no FDL dsn provided and '{ccb_tbl}' not found; skipping.")
+    return(invisible(NULL))
+  }
+
+  curr_year <- as.integer(format(Sys.Date(), "%Y"))
+  try(DBI::dbExecute(conn, sprintf("DROP TABLE IF EXISTS %s;", result_tbl)), silent = TRUE)
+  DBI::dbExecute(conn, sprintf(
+    "CREATE OR REPLACE VIEW %s AS (
+       SELECT HARVEST_START_YEAR_CALENDAR AS MRSRD_Y,
+              'CUT' AS MRSRD_A,
+              'CON' AS MRSRD_D,
+              'N' AS MRSRD_S,
+              %d - HARVEST_START_YEAR_CALENDAR AS SIFA,
+              HARVEST_START_YEAR_CALENDAR || '_CUT_N_CON' AS DSTRB_HIST,
+              Shape
+       FROM %s
+     );",
+    result_tbl, curr_year, ccb_tbl
+  ))
+  logger::log_info("load_fdl_duckdb: dsn is NULL -> created mock {result_tbl} view from {ccb_tbl}")
   invisible(result_tbl)
 }

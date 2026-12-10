@@ -1,21 +1,23 @@
 #' Expand polygon table to (polygon x terrain_bin) cell-groups for per-pixel BEU rules & RRM
 #'
 #' Creates a cell-group table in DuckDB by joining `vri_bem_tbl` with
-#' `terrain_counts_tbl` on `poly_id`, and replacing `ABOVE_ELEV_THOLD` and
-#' `SLOPE_MOD` with their exact per-pixel values derived from `terrain_bin`.
+#' `terrain_counts_tbl` on `poly_id`, and replacing `ELEV_BAND`, `ASPECT_CAT`,
+#' `SLOPE_CAT`, `ABOVE_ELEV_THOLD`, `SLOPE_MOD`, `MEAN_SLOPE`, and (when river
+#' buffering was enabled in [merge_elevation_duckdb()]) `SITE_M3A` with their
+#' exact per-pixel values derived from `terrain_bin`.
 #'
-#' When `vribem_corrections_view()` and `vribem_beu_rules_update()` are run on
-#' this expanded cell-group table (Option B — Zero-Compromise Mode), cliff
-#' (`CL`), alpine/parkland elevation threshold rules, and aspect/slope BEU rules
-#' are evaluated at exact 25m raster resolution without materializing a
-#' 60-band GeoTIFF stack.
+#' When [apply_cell_group_terrain_rules_duckdb()] and `vribem_beu_rules_update()`
+#' are run on this expanded cell-group table (Option B — Zero-Compromise Mode),
+#' cliff (`CL`), river-buffered flat floodplain riparian rules, elevation band,
+#' and aspect/slope BEU rules are evaluated at exact 25m raster resolution
+#' without materializing a 60-band GeoTIFF stack.
 #'
 #' @param conn A DuckDB connection.
 #' @param vri_bem_tbl Character. Name of the polygon VRI-BEM table containing
 #'   `poly_id` (produced by [merge_elevation_duckdb()] with `terrain_counts_tbl`
 #'   specified).
 #' @param terrain_counts_tbl Character. Name of the terrain counts table
-#'   `(poly_id, terrain_bin, n_pixels, cell_area_m2)`.
+#'   `(poly_id, terrain_bin, n_pixels, cell_area_m2, ...)`.
 #' @param result_tbl Character. Name of the expanded cell-group table to create
 #'   (default `"V_VRIBEM_CELL_GROUPS"`).
 #' @param include_shape Logical. If `FALSE` (default), omits geometry columns
@@ -38,10 +40,22 @@ expand_vribem_to_terrain_cells_duckdb <- function(conn,
     stop(sprintf("Table '%s' must contain a 'poly_id' column (run merge_elevation_duckdb with terrain_counts_tbl set).", vri_bem_tbl), call. = FALSE)
   }
 
-  n_deciles <- if (all(c("BEUMC_S2", "SDEC_2") %in% cols)) 3L else 1L
-  tb <- .rrm_terrain_bin_exprs(v_alias = "v", tc_alias = "tc", n_deciles = n_deciles)
+  tc_cols <- tolower(DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", terrain_counts_tbl))$name)
+  has_river_buffer_col <- "use_river_buffer" %in% tc_cols
 
-  exclude_cols <- c("ABOVE_ELEV_THOLD", "SLOPE_MOD", "MEAN_SLOPE", "terrain_bin", "n_pixels", "cell_area_m2", "SHAPE_Area", "Shape_Area")
+  n_deciles <- if (all(c("BEUMC_S2", "SDEC_2") %in% cols)) 3L else 1L
+  tb <- .rrm_terrain_bin_exprs(
+    v_alias = "v",
+    tc_alias = "tc",
+    n_deciles = n_deciles,
+    has_river_buffer_col = has_river_buffer_col
+  )
+
+  exclude_cols <- c(
+    "ABOVE_ELEV_THOLD", "ELEV_BAND", "ASPECT_CAT", "SLOPE_CAT",
+    "SLOPE_MOD", "MEAN_SLOPE", "SITE_M3A", "IN_RIVER_BUFFER",
+    "terrain_bin", "n_pixels", "cell_area_m2", "SHAPE_Area", "Shape_Area"
+  )
   if (!isTRUE(include_shape)) {
     exclude_cols <- c(exclude_cols, "Shape", "VRI_Shape")
   }
@@ -51,9 +65,6 @@ expand_vribem_to_terrain_cells_duckdb <- function(conn,
   } else {
     ""
   }
-
-  # Representative slope % per terrain_bin class (0=<10%->5, 1=10-25%->15, 2=25-80%->50, 3=80-100%->90, 4=>100%->110)
-  mean_slope_expr <- "CASE CAST(FLOOR(tc.terrain_bin / 100) AS INTEGER) WHEN 0 THEN 5.0 WHEN 1 THEN 15.0 WHEN 2 THEN 50.0 WHEN 3 THEN 90.0 WHEN 4 THEN 110.0 ELSE NULL END"
 
   sql <- sprintf(
     "CREATE OR REPLACE TABLE %s AS
@@ -65,20 +76,136 @@ expand_vribem_to_terrain_cells_duckdb <- function(conn,
        CAST(tc.n_pixels * tc.cell_area_m2 AS DOUBLE) AS SHAPE_Area,
        %s AS MEAN_SLOPE,
        %s AS ABOVE_ELEV_THOLD,
-       %s AS SLOPE_MOD
+       %s AS ELEV_BAND,
+       %s AS ASPECT_CAT,
+       %s AS SLOPE_CAT,
+       %s AS SLOPE_MOD,
+       %s AS SITE_M3A,
+       %s AS IN_RIVER_BUFFER
      FROM %s v
      JOIN %s tc ON v.poly_id = tc.poly_id;",
     result_tbl,
     exclude_sql,
-    mean_slope_expr,
+    tb$mean_slope_expr,
     tb$above_elev_expr,
+    tb$elev_band_expr,
+    tb$aspect_cat_expr,
+    tb$slope_cat_expr,
     tb$slope_mod_expr,
+    tb$site_m3a_expr,
+    tb$in_river_expr,
     vri_bem_tbl,
     terrain_counts_tbl
   )
 
   DBI::dbExecute(conn, sql)
   invisible(result_tbl)
+}
+
+
+#' Apply per-pixel cliff and river-buffered riparian floodplain rules on cell-groups
+#'
+#' Evaluates sub-polygon terrain rules at 25m resolution on an expanded
+#' cell-group table created by [expand_vribem_to_terrain_cells_duckdb()]:
+#' \enumerate{
+#'   \item **Cliff rule (`apply_cliff = TRUE`)**: cell-groups with
+#'         `SLOPE_MOD IN ('q', 'z')` (slope > 100%) and `SMPL_TYPE IS NULL` on
+#'         terrestrial units are updated to `10 CL` (non-forested cliff).
+#'   \item **Flat river-buffered floodplain rule (`apply_riparian = TRUE`)**:
+#'         cell-groups with `SITE_M3A = 'a'` and `SLOPE_CAT = 'Flat'`
+#'         (`MEAN_SLOPE < 10`) on vegetated units are updated to the BGC-zone
+#'         riparian floodplain ecosystem (`CDF->CR`, `BWBS/SWB->PR`, `ESSF->ER`,
+#'         `ICH->RR`, `CWH->SR`, `SBPS/SBS->WR`), matching
+#'         `vri_bem_wetlands_corrections_view()`.
+#' }
+#'
+#' @param conn A DuckDB connection.
+#' @param cell_groups_tbl Character. Name of the expanded cell-group table.
+#' @param apply_cliff Logical; apply the `SLOPE_MOD IN ('q', 'z') -> 10 CL` rule
+#'   (default `TRUE`).
+#' @param apply_riparian Logical; apply the flat floodplain riparian update when
+#'   `SITE_M3A = 'a'` and `SLOPE_CAT = 'Flat'` (default `TRUE`).
+#' @return Invisibly returns `cell_groups_tbl`.
+#' @export
+apply_cell_group_terrain_rules_duckdb <- function(conn,
+                                                  cell_groups_tbl = "VRIBEM_CELL_GROUPS",
+                                                  apply_cliff = TRUE,
+                                                  apply_riparian = TRUE) {
+  stopifnot(DBI::dbIsValid(conn))
+  stopifnot(is.character(cell_groups_tbl), length(cell_groups_tbl) == 1L, nzchar(cell_groups_tbl))
+
+  cols <- DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", cell_groups_tbl))$name
+
+  if (isTRUE(apply_cliff) && all(c("SLOPE_MOD", "BEUMC_S1") %in% cols)) {
+    smpl_cond <- if ("SMPL_TYPE" %in% cols) "(SMPL_TYPE IS NULL OR TRIM(SMPL_TYPE) = '') AND " else ""
+    set_parts <- c("SDEC_1 = 10", "BEUMC_S1 = 'CL'")
+    if ("SDEC_2" %in% cols)     set_parts <- c(set_parts, "SDEC_2 = 0")
+    if ("SDEC_3" %in% cols)     set_parts <- c(set_parts, "SDEC_3 = 0")
+    if ("BEUMC_S2" %in% cols)   set_parts <- c(set_parts, "BEUMC_S2 = NULL")
+    if ("BEUMC_S3" %in% cols)   set_parts <- c(set_parts, "BEUMC_S3 = NULL")
+    if ("STRCT_S1" %in% cols)   set_parts <- c(set_parts, "STRCT_S1 = NULL")
+    if ("STAND_A1" %in% cols)   set_parts <- c(set_parts, "STAND_A1 = NULL")
+    if ("FORESTED_1" %in% cols) set_parts <- c(set_parts, "FORESTED_1 = 'N'")
+
+    DBI::dbExecute(conn, sprintf(
+      "UPDATE %s
+       SET %s
+       WHERE %sSLOPE_MOD IN ('q', 'z')
+         AND (BEUMC_S1 IS NULL OR BEUMC_S1 NOT IN ('LL','LS','OW','RE','RI','WL','BB','AP','BU'));",
+      cell_groups_tbl,
+      paste(set_parts, collapse = ", "),
+      smpl_cond
+    ))
+  }
+
+  if (isTRUE(apply_riparian) && all(c("SITE_M3A", "SLOPE_CAT", "BGC_ZONE", "BEUMC_S1") %in% cols)) {
+    non_veg <- "('RI','WL','BB','UR','OW','LS','LL','RE','CL','GB','GL','GP','MI','RO','TA','TC','TR','UV','BG','CB','FE','MR','PB','RS','SH','SK','SW','WG','TF','YB','YS','AU','AV','ES','IM','ME','OV','RM','SC','SM','ST')"
+    rip_tbl <- "_tmp_cell_riparian_mapcode"
+    on.exit(try(DBI::dbExecute(conn, sprintf("DROP TABLE IF EXISTS %s;", rip_tbl)), silent = TRUE), add = TRUE)
+    DBI::dbWriteTable(
+      conn,
+      rip_tbl,
+      data.frame(
+        bgc_zone = c("CDF", "BWBS", "SWB", "ESSF", "ICH", "CWH", "SBPS", "SBS"),
+        beumc_s1 = c("CR",  "PR",   "PR",  "ER",   "RR",  "SR",  "WR",   "WR"),
+        stringsAsFactors = FALSE
+      ),
+      overwrite = TRUE,
+      temporary = TRUE
+    )
+
+    set_parts <- c(
+      "SDEC_1 = 10",
+      sprintf("BEUMC_S1 = COALESCE(rp.beumc_s1, %s.BEUMC_S1)", cell_groups_tbl)
+    )
+    if ("SDEC_2" %in% cols)   set_parts <- c(set_parts, "SDEC_2 = 0")
+    if ("SDEC_3" %in% cols)   set_parts <- c(set_parts, "SDEC_3 = 0")
+    if ("BEUMC_S2" %in% cols) set_parts <- c(set_parts, "BEUMC_S2 = NULL")
+    if ("BEUMC_S3" %in% cols) set_parts <- c(set_parts, "BEUMC_S3 = NULL")
+    if ("STRCT_S2" %in% cols) set_parts <- c(set_parts, "STRCT_S2 = NULL")
+    if ("STAND_A2" %in% cols) set_parts <- c(set_parts, "STAND_A2 = NULL")
+    if ("STRCT_S3" %in% cols) set_parts <- c(set_parts, "STRCT_S3 = NULL")
+    if ("STAND_A3" %in% cols) set_parts <- c(set_parts, "STAND_A3 = NULL")
+
+    DBI::dbExecute(conn, sprintf(
+      "UPDATE %s
+       SET %s
+       FROM %s rp
+       WHERE %s.SITE_M3A = 'a'
+         AND %s.SLOPE_CAT = 'Flat'
+         AND (%s.BEUMC_S1 IS NULL OR %s.BEUMC_S1 NOT IN %s)
+         AND %s.BGC_ZONE = rp.bgc_zone;",
+      cell_groups_tbl,
+      paste(set_parts, collapse = ", "),
+      rip_tbl,
+      cell_groups_tbl,
+      cell_groups_tbl,
+      cell_groups_tbl, cell_groups_tbl, non_veg,
+      cell_groups_tbl
+    ))
+  }
+
+  invisible(cell_groups_tbl)
 }
 
 
@@ -182,6 +309,10 @@ sync_terrain_counts_duckdb <- function(conn,
   )) > 0L
 
   if (has_tc) {
+    tc_cols <- tolower(DBI::dbGetQuery(conn, sprintf("PRAGMA table_info('%s')", terrain_counts_tbl))$name)
+    extra_tc_cols <- ""
+    if ("use_river_buffer" %in% tc_cols) extra_tc_cols <- paste0(extra_tc_cols, ",\n           tc.use_river_buffer")
+    if ("river_buffer_m" %in% tc_cols)   extra_tc_cols <- paste0(extra_tc_cols, ",\n           tc.river_buffer_m")
     DBI::dbExecute(
       conn,
       sprintf(
@@ -199,10 +330,10 @@ sync_terrain_counts_duckdb <- function(conn,
            sw.new_poly_id AS poly_id,
            tc.terrain_bin,
            CAST(GREATEST(1, ROUND(tc.n_pixels * COALESCE(sw.area_wt, 1.0))) AS BIGINT) AS n_pixels,
-           tc.cell_area_m2
+           tc.cell_area_m2%s
          FROM %s tc
          JOIN split_weights sw ON tc.poly_id = sw.old_poly_id;",
-        terrain_counts_tbl, tmp_map, vri_bem_tbl, terrain_counts_tbl
+        terrain_counts_tbl, tmp_map, vri_bem_tbl, extra_tc_cols, terrain_counts_tbl
       )
     )
   }
@@ -527,12 +658,10 @@ write_rrm_rasters <- function(conn,
     )
   )
 
-  max_poly_id <- if (nrow(lut_df) > 0L) max(lut_df$poly_id, na.rm = TRUE) else 0L
-  n_bins <- 16L
-
-  # Build flat lookup vectors of length (max_poly_id * 16) indexed by:
-  # flat_idx = (poly_id - 1L) * 16L + terrain_bin + 1L
-  lut_flat_idx <- (as.integer(lut_df$poly_id) - 1L) * n_bins + as.integer(lut_df$terrain_bin) + 1L
+  # Compact sparse lookup key: poly_id * 512 + terrain_bin (exact in IEEE-754
+  # double up to 1.7e13 polygons; handles terrain_bin in [0, 511] with O(nrow(lut_df)) RAM)
+  bin_stride <- 512
+  lut_keys <- as.numeric(lut_df$poly_id) * bin_stride + as.numeric(lut_df$terrain_bin)
 
   out_paths <- stats::setNames(
     file.path(output_dir, paste0(prefix, layers, ".tif")),
@@ -543,10 +672,7 @@ write_rrm_rasters <- function(conn,
     is_6c <- grepl("_6C", lyr)
     dtype <- if (is_6c) "INT1U" else "FLT4S"
     na_val <- if (is_6c) NA_integer_ else NA_real_
-    flat_lut <- rep(na_val, max_poly_id * n_bins)
-    if (nrow(lut_df) > 0L) {
-      flat_lut[lut_flat_idx] <- if (is_6c) as.integer(lut_df[[lyr]]) else as.numeric(lut_df[[lyr]])
-    }
+    lut_vals <- if (is_6c) as.integer(lut_df[[lyr]]) else as.numeric(lut_df[[lyr]])
 
     out_r <- terra::rast(idx_rast[[1]])
     names(out_r) <- lyr
@@ -568,11 +694,15 @@ write_rrm_rasters <- function(conn,
       )
       pid <- v_mat[, 1]
       tbin <- v_mat[, 2]
-      valid <- !is.na(pid) & !is.na(tbin) & pid >= 1L & pid <= max_poly_id & tbin >= 0L & tbin < n_bins
+      valid <- !is.na(pid) & !is.na(tbin) & pid >= 1 & tbin >= 0 & tbin < bin_stride
       out_v <- rep(na_val, length(pid))
-      if (any(valid)) {
-        f_idx <- (as.integer(pid[valid]) - 1L) * n_bins + as.integer(tbin[valid]) + 1L
-        out_v[valid] <- flat_lut[f_idx]
+      if (any(valid) && length(lut_keys) > 0L) {
+        q_keys <- as.numeric(pid[valid]) * bin_stride + as.numeric(tbin[valid])
+        m_idx <- match(q_keys, lut_keys)
+        found <- !is.na(m_idx)
+        if (any(found)) {
+          out_v[which(valid)[found]] <- lut_vals[m_idx[found]]
+        }
       }
       terra::writeValues(out_r, out_v, start = bplan$row[b], nrows = bplan$nrows[b])
     }
