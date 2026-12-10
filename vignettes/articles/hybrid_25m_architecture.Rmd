@@ -147,7 +147,7 @@ See **[scripts/SkWERM_hybrid_25m_run_example.R](https://github.com/Boostao/SSGBM
 |---|---|---|
 | `bem_dsn` (Skeena BEM `.gdb`) | Required once for `init_db()` | Local file |
 | `dem_path` (25m DEM `.tif`) | Required | Local file |
-| `rules_xl` (Forested BEU rules `.xlsx`) | Required for forested BEU rules | Local file |
+| `rules_xl` (Forested BEU rules `.csv` / `.xlsx`) | Bundled (override optional) | Package `inst/csv/Rules_for_scripting_improved_forested_BEUs_Skeena_15Sep2026.csv` |
 | `rsi_source_moose` + `moose_templates` | Required for Moose RRM | Local 2026 Excel workbooks |
 | `rsi_source_bear` + `bear_templates` | Required for Bear RRM | Local 2026 Excel workbooks |
 | `fdl_dsn` / `fdl_layer` | Optional (`NULL` mocks from `V_CCB`) | Local `.gpkg`/`.gdb`/`.shp` |

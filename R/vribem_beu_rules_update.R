@@ -50,8 +50,10 @@ vribem_beu_rules_update <- function(conn, vri_bem, rules_tbl = "beu_update_rules
                                                                 default = "TRUE")]
 
   }
-  rules_dt[,SLOPE_MOD_expr:=fcase(SLOPE_MOD == "BLANK", "SLOPE_MOD NOT IN ('k','q','j','w','z')",
-                                  default = SLOPE_MOD_expr)]
+  rules_dt[, SLOPE_MOD_expr := fcase(
+    SLOPE_MOD == "BLANK", "(SLOPE_MOD IS NULL OR SLOPE_MOD NOT IN ('k','q','j','w','z'))",
+    default = SLOPE_MOD_expr
+  )]
   
   # create expression for each pairs of tree list and percentage
 
@@ -93,47 +95,74 @@ vribem_beu_rules_update <- function(conn, vri_bem, rules_tbl = "beu_update_rules
     }
   }
 
-  # apply total expr on vri_bem and update output columns based on rules result
+  # Ensure BEUMC_RULE tracking column exists and reset before rule pass (first match wins)
+  DBI::dbExecute(conn, sprintf("ALTER TABLE %s ADD COLUMN IF NOT EXISTS BEUMC_RULE VARCHAR;", vri_bem))
+  DBI::dbExecute(conn, sprintf("UPDATE %s SET BEUMC_RULE = NULL;", vri_bem))
+
+  has_rule_num <- "RULE#" %in% names(rules_dt)
+  rule_ids <- if (has_rule_num) as.character(rules_dt[["RULE#"]]) else as.character(seq_len(nrow(rules_dt)))
+
+  # apply total expr on vri_bem (first matching rule wins, matching update_beu_from_rules_dt)
   for (i in seq_len(nrow(rules_dt))) {
-    update_tbl(conn, tbl_name = vri_bem, 
-              set_expr = rules_dt[["total_set_expr"]][i],
-              where_expr = rules_dt[["total_where_expr"]][i])
+    set_with_rule <- paste0(
+      rules_dt[["total_set_expr"]][i],
+      ", BEUMC_RULE = '", gsub("'", "''", rule_ids[i]), "'"
+    )
+    where_unmatched <- paste0("BEUMC_RULE IS NULL AND (", rules_dt[["total_where_expr"]][i], ")")
+    update_tbl(
+      conn,
+      tbl_name   = vri_bem,
+      set_expr   = set_with_rule,
+      where_expr = where_unmatched
+    )
   }
-  
-  #Make correction for cases where BEUMC_S1 now equals BEUMC_S2 (or BEUMC_S3)
+
+  # Make correction for cases where BEUMC_S1 now equals BEUMC_S2 (and/or BEUMC_S3)
   update_tbl(conn, tbl_name = vri_bem, where_expr = NULL,
              set_expr = "SDEC_1 = IFNULL(SDEC_1, 0),
                          SDEC_2 = IFNULL(SDEC_2, 0),
                          SDEC_3 = IFNULL(SDEC_3, 0)")
-  
+
   update_tbl(conn, tbl_name = vri_bem, where_expr = NULL,
-             set_expr = "SDEC_1 = CASE WHEN BEUMC_S1 = BEUMC_S2 THEN SDEC_1 + SDEC_2 
-                                       WHEN BEUMC_S1 = BEUMC_S3 THEN SDEC_1 + SDEC_3
-                                       ELSE SDEC_1 END,
-                         BEUMC_S2 = CASE WHEN BEUMC_S1 = BEUMC_S2 THEN BEUMC_S3
-                                         ELSE BEUMC_S2 END,
-                         SDEC_2 = CASE WHEN BEUMC_S1 = BEUMC_S2 AND BEUMC_S3 IS NULL THEN 0 
-                                       WHEN BEUMC_S1 = BEUMC_S2 AND BEUMC_S3 IS NOT NULL THEN SDEC_3
-                                       ELSE SDEC_2 END,
-                         BEUMC_S3 = CASE WHEN BEUMC_S1 = BEUMC_S2 OR BEUMC_S1 = BEUMC_S3 THEN NULL
-                                         ELSE BEUMC_S3 END,
-                         SDEC_3 = CASE WHEN BEUMC_S1 = BEUMC_S2 OR BEUMC_S1 = BEUMC_S3 THEN 0  
-                                       ELSE SDEC_3 END")
+             set_expr = "SDEC_1 = SDEC_1
+                           + CASE WHEN BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S1 = BEUMC_S2 THEN SDEC_2 ELSE 0 END
+                           + CASE WHEN BEUMC_S1 IS NOT NULL AND BEUMC_S3 IS NOT NULL AND BEUMC_S1 = BEUMC_S3 THEN SDEC_3 ELSE 0 END,
+                         BEUMC_S2 = CASE
+                           WHEN BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S3 IS NOT NULL AND BEUMC_S1 = BEUMC_S2 AND BEUMC_S1 = BEUMC_S3 THEN NULL
+                           WHEN BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S1 = BEUMC_S2 THEN BEUMC_S3
+                           ELSE BEUMC_S2 END,
+                         SDEC_2 = CASE
+                           WHEN BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S3 IS NOT NULL AND BEUMC_S1 = BEUMC_S2 AND BEUMC_S1 = BEUMC_S3 THEN 0
+                           WHEN BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S1 = BEUMC_S2 THEN SDEC_3
+                           ELSE SDEC_2 END,
+                         BEUMC_S3 = CASE
+                           WHEN (BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S1 = BEUMC_S2)
+                             OR (BEUMC_S1 IS NOT NULL AND BEUMC_S3 IS NOT NULL AND BEUMC_S1 = BEUMC_S3) THEN NULL
+                           ELSE BEUMC_S3 END,
+                         SDEC_3 = CASE
+                           WHEN (BEUMC_S1 IS NOT NULL AND BEUMC_S2 IS NOT NULL AND BEUMC_S1 = BEUMC_S2)
+                             OR (BEUMC_S1 IS NOT NULL AND BEUMC_S3 IS NOT NULL AND BEUMC_S1 = BEUMC_S3) THEN 0
+                           ELSE SDEC_3 END")
 }
 
 
-#' Import forested BEU update rules Excel workbook into DuckDB
+#' Import forested BEU update rules (.csv or .xlsx) into DuckDB
 #'
 #' @param conn A DuckDB connection.
-#' @param rules_xl Character path to the BEU update rules Excel workbook.
+#' @param rules_xl Character path to the BEU update rules file (`.csv` or `.xlsx`).
 #' @param tbl_name Character destination table name in DuckDB.
 #' @export
 import_rules_to_duckdb <- function(conn, rules_xl, tbl_name = "beu_update_rules") {
   # read in rules
   stopifnot(file.exists(rules_xl))
-  sht <- readxl::excel_sheets(rules_xl) |> grep(pattern = "^comb.+script", ignore.case = TRUE, value = TRUE)
-  rules <- readxl::read_excel(rules_xl, sht) 
-  
+  ext <- tolower(tools::file_ext(rules_xl))
+  if (ext == "csv") {
+    rules <- as.data.frame(data.table::fread(rules_xl, na.strings = c("", "NA")), stringsAsFactors = FALSE)
+  } else {
+    sht <- readxl::excel_sheets(rules_xl) |> grep(pattern = "^comb.+script", ignore.case = TRUE, value = TRUE)
+    rules <- readxl::read_excel(rules_xl, sht)
+  }
+
   if (length(which(names(rules) == "INPUTS")) != 1L) {
     stop("One empty column named 'INPUTS' is expected in the rule file to mark the beginning of the columns use to create rules")
   }
@@ -141,7 +170,7 @@ import_rules_to_duckdb <- function(conn, rules_xl, tbl_name = "beu_update_rules"
     stop("One empty column named 'OUTPUTS' is expected in the rule file to mark the end of the columns use to create rules and the beginning of the columns use to create outputs")
   }
 
-  duckdb::dbWriteTable(conn, name = tbl_name, value = rules[!is.na(rules$`RULE#`),], temporary = TRUE, overwrite = TRUE)
+  duckdb::dbWriteTable(conn, name = tbl_name, value = rules[!is.na(rules$`RULE#`), ], temporary = TRUE, overwrite = TRUE)
 }
 
 
@@ -176,10 +205,13 @@ sql_sum_pct_for_species_in_list <-  function(tree_list, vri_bem_colnames = NULL,
   species_list <- sapply(strsplit(gsub(" ", "", tree_list), split = ",|>|<"), \(x) paste0(x, collapse = "','"))
 
   for (i in seq_along(species_var)) {
+    term <- paste0(
+      "COALESCE(CASE WHEN CAST(", species_var[i], " AS VARCHAR) IN ('", species_list, "') THEN ", pct_var[i], " ELSE 0 END, 0)"
+    )
     if (i == 1) {
-      string_expression <- paste0("TRY_CAST((", species_var[i], " IN ('", species_list, "')) AS DOUBLE) * ", pct_var[i], " ")
+      string_expression <- term
     } else {
-      string_expression <- paste0(string_expression, " + ", paste0("TRY_CAST((", species_var[i], " IN ('", species_list, "')) AS DOUBLE) * ", pct_var[i], " "))
+      string_expression <- paste0(string_expression, " + ", term)
     }
   }
 

@@ -167,7 +167,7 @@ vri_bem_wetlands_corrections_view <- function(conn, vri_bem = "VRIBEM_CORRECTION
       END
     FROM %s beu_upd
     WHERE vri_bem.curr_beu_code = beu_upd.Code_Orig
-      AND NOT (vri_bem.SDEC_1 = 10 AND BEUMC_S1 IN ('BB','CB','CR','ER','PB','PR','RR','RS','SK','SR','TF','WG','WR','YB','YS','BG', 'ES', 'FE', 'ME', 'MR','SC','SH','ST','SW','WL','FS', 'IM', 'IN', 'LL', 'LS', 'RE','SP','OW'))
+      AND NOT (vri_bem.SDEC_1 = 10 AND BEUMC_S1 IN ('BB','CB','CR','ER','PB','PR','RR','RS','SK','SR','TF','WG','WR','YB','YS','BG', 'ES', 'FE', 'ME', 'MR','SC','SH','ST','SW','WL','FS', 'IM', 'IN', 'LL', 'LS', 'RI', 'RE','SP','OW'))
       AND vri_bem.wl_pct >= 8 ",
     tbl_name, beu_wetland_updates))
   

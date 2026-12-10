@@ -2,17 +2,17 @@
 % Please edit documentation in R/vribem_beu_rules_update.R
 \name{import_rules_to_duckdb}
 \alias{import_rules_to_duckdb}
-\title{Import forested BEU update rules Excel workbook into DuckDB}
+\title{Import forested BEU update rules (.csv or .xlsx) into DuckDB}
 \usage{
 import_rules_to_duckdb(conn, rules_xl, tbl_name = "beu_update_rules")
 }
 \arguments{
 \item{conn}{A DuckDB connection.}
 
-\item{rules_xl}{Character path to the BEU update rules Excel workbook.}
+\item{rules_xl}{Character path to the BEU update rules file (\code{.csv} or \code{.xlsx}).}
 
 \item{tbl_name}{Character destination table name in DuckDB.}
 }
 \description{
-Import forested BEU update rules Excel workbook into DuckDB
+Import forested BEU update rules (.csv or .xlsx) into DuckDB
 }

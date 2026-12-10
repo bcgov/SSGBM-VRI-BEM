@@ -77,18 +77,33 @@ calc_forest_age_class_duckdb <- function(conn,
     vri_bem_tbl
   ))
 
-  # ── 2. Override PROJ_AGE_1 from MRSRD_Y where the column is present ──────
+  # ── 2. Override PROJ_AGE_1 from SIFA / MRSRD_Y (matching calc_forest_age_class) ──
   existing_cols <- toupper(DBI::dbGetQuery(
     conn, sprintf("PRAGMA table_info('%s')", vri_bem_tbl)
   )$name)
 
   if ("MRSRD_Y" %in% existing_cols) {
-    DBI::dbExecute(conn, sprintf(
-      "UPDATE %s
-         SET PROJ_AGE_1 = %s - TRY_CAST(MRSRD_Y AS DOUBLE)
-       WHERE MRSRD_Y IS NOT NULL",
-      vri_bem_tbl, mrhy
-    ))
+    if ("SIFA" %in% existing_cols) {
+      DBI::dbExecute(conn, sprintf(
+        "UPDATE %s
+           SET PROJ_AGE_1 = CASE
+             WHEN MRSRD_Y IS NULL THEN TRY_CAST(PROJ_AGE_1 AS DOUBLE)
+             WHEN TRY_CAST(PROJ_AGE_1 AS DOUBLE) IS NULL AND SIFA IS NOT NULL THEN TRY_CAST(SIFA AS DOUBLE)
+             WHEN SIFA IS NOT NULL AND TRY_CAST(SIFA AS DOUBLE) < TRY_CAST(PROJ_AGE_1 AS DOUBLE) THEN TRY_CAST(SIFA AS DOUBLE)
+             WHEN SIFA IS NOT NULL AND TRY_CAST(SIFA AS DOUBLE) >= TRY_CAST(PROJ_AGE_1 AS DOUBLE) THEN TRY_CAST(PROJ_AGE_1 AS DOUBLE)
+             ELSE %s - TRY_CAST(MRSRD_Y AS DOUBLE)
+           END
+         WHERE MRSRD_Y IS NOT NULL",
+        vri_bem_tbl, mrhy
+      ))
+    } else {
+      DBI::dbExecute(conn, sprintf(
+        "UPDATE %s
+           SET PROJ_AGE_1 = %s - TRY_CAST(MRSRD_Y AS DOUBLE)
+         WHERE MRSRD_Y IS NOT NULL",
+        vri_bem_tbl, mrhy
+      ))
+    }
   }
 
   # ── 3. Compute VRI_AGE_CL_STS ────────────────────────────────────────────

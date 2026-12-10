@@ -52,8 +52,8 @@ For full technical details (bit-packing layout, exact formulas, PEM integration,
 Use the step-by-step runner script **[scripts/SkWERM_hybrid_25m_run_example.R](scripts/SkWERM_hybrid_25m_run_example.R)**:
 
 1. Edit the paths in Section 0 for your machine:
-   - **Required local files:** Skeena BEM `.gdb`, 25m DEM GeoTIFF, forested BEU update rules `.xlsx`, and the 2026 Moose & Grizzly Bear RSI / RRM Excel templates.
-   - **Optional local files:** Forest Disturbance Layer (`fdl_dsn`; defaults to `NULL` which mocks from `V_CCB`) and PEM `.gpkg` (`use_pem = TRUE`, `pem_dsn`).
+   - **Required local files:** Skeena BEM `.gdb`, 25m DEM GeoTIFF, and the 2026 Moose & Grizzly Bear RSI / RRM Excel templates.
+   - **Bundled / optional files:** Forested BEU rules default to the bundled 2026 CSV (`inst/csv/Rules_for_scripting_improved_forested_BEUs_Skeena_15Sep2026.csv`, or override with a custom `.xlsx`/`.csv`); Forest Disturbance Layer (`fdl_dsn`; defaults to `NULL` which mocks from `V_CCB`); and PEM `.gpkg` (`use_pem = TRUE`, `pem_dsn`).
    - **Auto-fetched by `init_db()`:** VRI, wetlands, rivers, lakes, glaciers, consolidated cutblocks (CCB), fire perimeters, and TSA / Skeena boundaries from the BC Data Catalog.
 2. On your first run, uncomment `init_db(bem_dsn = bem_dsn, pem_dsn = pem_dsn)` to populate the local DuckDB database.
 3. Run the script on the default 2 km x 2 km test box to verify the full pipeline in seconds, then switch `aoi_wkt` to a full TSA (`get_aoi_wkt_from_tsa(conn, "Pacific")`) or custom AOI polygon.

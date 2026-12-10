@@ -468,7 +468,7 @@ download_tsa <- function(path,
   out_dsn <- prepare_download_output(path, stem = "tsa", overwrite = overwrite)
 
   if (is.null(tsa_dsn)) {
-    tsa_query <- bcdata::bcdc_query_geodata(record = "8daa29da-d7f4-401c-83ae-d962e3a28980")
+    tsa_query <- bcdata::bcdc_query_geodata(record = "dab3daa4-d502-4b95-b39e-5f746a1041ed")
     if (length(tsa_name)) {
       tsa_query <- tsa_query |>
         bcdata::filter(rlang::.data$TSA_NUMBER_DESCRIPTION %in% tsa_name)

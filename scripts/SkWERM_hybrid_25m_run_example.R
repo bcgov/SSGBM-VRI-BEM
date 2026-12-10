@@ -18,7 +18,7 @@
 # INPUTS TO UPDATE BELOW BEFORE RUNNING:
 #   [REQUIRED] bem_dsn          : Local Skeena BEM .gdb (used once by init_db())
 #   [REQUIRED] dem_path         : Local 25m DEM GeoTIFF
-#   [REQUIRED] rules_xl         : Forested BEU update rules .xlsx (not in repo)
+#   [OPTIONAL] rules_xl         : Bundled 2026 forested BEU rules .csv (or custom .xlsx/.csv)
 #   [OPTIONAL] fdl_dsn / layer  : Forest Disturbance Layer (NULL = V_CCB mock)
 #   [OPTIONAL] pem_dsn          : PEM .gpkg (required only if use_pem = TRUE)
 #   [REQUIRED] rsi_source_moose & moose_templates (2026 RRM Excel templates)
@@ -42,7 +42,7 @@ threads       <- 2L
 data_dir       <- "../SSGBM-VRI-BEM-data"
 bem_dsn        <- file.path(data_dir, "Skeena_BEM.gdb")
 dem_path       <- file.path(data_dir, "DEM_tif", "dem.tif")
-rules_xl       <- file.path(data_dir, "Rules_for_scripting_improved_forested_BEUs_Skeena_07Mar2022.xlsx")
+rules_xl       <- system.file("csv/Rules_for_scripting_improved_forested_BEUs_Skeena_15Sep2026.csv", package = "ssgbm")
 fdl_dsn        <- NULL # Optional Forest Disturbance Layer (NULL = mock from V_CCB)
 fdl_layer      <- NULL # Optional layer name if fdl_dsn is a multi-layer .gdb
 use_pem        <- FALSE

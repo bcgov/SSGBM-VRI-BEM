@@ -185,14 +185,14 @@ vribem_corrections_view <- function(conn, vri_bem_tbl = "V_VRIBEM", beu_bec, cle
   
   ## UV - Unvegetated (line 547) ----
   fix_vri_bem_1st_eco(conn, tbl_name = result_tbl,
-    cond = "SMPL_TYPE IS NULL AND BCLCS_LV_5 IN ('UV', 'RS', 'MU', 'ES', 'CB', 'MN', 'RM','LL') AND NOT row_updated", 
-    beumc_s1 = "UV", 
-    lbl_edit = "Updated to 10 UV because BCLCS_LV_5 IN (UV, RS, MU, ES, CB, MN, RM, LL)")
+    cond = "SMPL_TYPE IS NULL AND BCLCS_LV_5 IN ('MU', 'MN', 'RM') AND NOT row_updated",
+    beumc_s1 = "UV",
+    lbl_edit = "Updated to 10 UV because BCLCS_LV_5 IN (MU, MN, RM)")
 
   fix_vri_bem_1st_eco(conn, tbl_name = result_tbl,
-    cond = "SMPL_TYPE IS NULL AND LAND_CD_1 IN ('UV', 'RS', 'MU', 'ES', 'CB', 'MN', 'RM') AND COV_PCT_1 >= 95 AND NOT row_updated", 
-    beumc_s1 = "UV", 
-    lbl_edit = "Updated to 10 UV because LAND_CD_1 IN (UV, RS, MU, ES, CB, MN, RM) and COV_PCT_1 >= 95")
+    cond = "SMPL_TYPE IS NULL AND LAND_CD_1 IN ('MU', 'MN', 'RM') AND COV_PCT_1 >= 95 AND NOT row_updated",
+    beumc_s1 = "UV",
+    lbl_edit = "Updated to 10 UV because LAND_CD_1 IN (MU, MN, RM) and COV_PCT_1 >= 95")
 
   ## UR - Urban (line 564) ----
   fix_vri_bem_1st_eco(conn, tbl_name = result_tbl,
